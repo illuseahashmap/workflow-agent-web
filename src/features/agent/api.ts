@@ -9,6 +9,7 @@ import type {
   AgentProviderCommand,
   AgentRun,
   AgentRunDetail,
+  GraphCheckpointPage,
   AgentRunStatus,
   AgentRuntimeOverview,
   AgentRunSubmission,
@@ -81,6 +82,10 @@ export const agentProviderApi = {
 }
 
 export const agentRunApi = {
+  graphCheckpoints: (runId: number, before?: string) =>
+    apiClient.get<GraphCheckpointPage>(`/agent-runs/${runId}/graph-checkpoints`, {
+      params: { limit: 20, ...(before ? { before } : {}) },
+    }),
   page: (params: AgentRunPageQuery) =>
     apiClient.get<PageResult<AgentRun>>('/agent-runs', { params }),
   detail: async (runId: number) => {
