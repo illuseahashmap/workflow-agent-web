@@ -24,6 +24,15 @@ defineProps<{ step: Record<string, string | number | boolean | null | undefined>
         <dd>{{ step.finishReason || '尚未取得' }}</dd>
       </template>
     </dl>
+    <p v-if="step.type === 'MEMORY_DELIVERY'" class="step-note">
+      来源关联、已装配范围和规则核查是不同状态。已装配不代表模型已收到或理解；响应已保存也不代表所有证据均已核实。
+    </p>
+    <p v-if="step.type === 'HISTORY_SEARCH'" class="step-note">
+      命中会自动包含有限相邻正文；同源重叠范围合并。省略内容和未命中均不代表证据不存在。
+    </p>
+    <p v-if="step.type === 'PAGE_READ'" class="step-note">
+      页范围采用 Unicode 码点半开区间。存在下一页时，本页不是完整原文。
+    </p>
     <h4>
       {{
         step.type === 'ARGUMENTS'

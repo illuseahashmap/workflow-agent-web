@@ -5,7 +5,9 @@ import GraphCheckpointHistory from '@/features/agent/components/GraphCheckpointH
 import { agentRunApi } from '@/features/agent/api'
 import type { GraphCheckpointPage } from '@/features/agent/types'
 
-vi.mock('@/features/agent/api', () => ({ agentRunApi: { graphCheckpoints: vi.fn() } }))
+vi.mock('@/features/agent/api', () => ({
+  agentRunApi: { graphCheckpoints: vi.fn<typeof agentRunApi.graphCheckpoints>() },
+}))
 const read = vi.mocked(agentRunApi.graphCheckpoints)
 const page = (id: string, nextCursor: string | null = null): GraphCheckpointPage => ({
   availability: 'AVAILABLE',
