@@ -15,6 +15,7 @@ import { getErrorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { APP_PERMISSION, APP_ROLE, hasAccess } from '@/features/auth/authorization'
 import { knowledgeApi } from '../api'
+import type { QueryExpansionPolicy } from '../types'
 import CitationPreview from './CitationPreview.vue'
 
 const auth = useAuthStore()
@@ -69,6 +70,7 @@ const grantForm = reactive({ principalId: '', scopeCode: '' })
 const profileForm = reactive({
   profileCode: '',
   strategy: 'KEYWORD',
+  queryExpansionPolicy: 'DISABLED' as QueryExpansionPolicy,
   maxResults: 10,
   minimumScore: 0,
   indexVersionId: 0,
@@ -118,15 +120,24 @@ const jobs = useQuery({
     Boolean(tenantCode.value && canIngestionRead.value && tab.value === 'jobs'),
   ),
 })
-const grants = useQuery({
-  queryKey: computed(() => ['knowledge-scope-grants', tenantCode.value, grantForm.principalId]),
-  queryFn: () => knowledgeApi.grants(grantForm.principalId.trim()),
-  enabled: computed(() =>
-    Boolean(
-      tenantCode.value && canScope.value && tab.value === 'grants' && grantForm.principalId.trim(),
-    ),
+const canQueryGrants = computed(() =>
+  Boolean(
+    tenantCode.value && canScope.value && tab.value === 'grants' && grantForm.principalId.trim(),
   ),
+)
+const grants = useQuery({
+  queryKey: computed(() => [
+    'knowledge-scope-grants',
+    tenantCode.value,
+    grantForm.principalId.trim(),
+  ]),
+  queryFn: () =>
+    canQueryGrants.value ? knowledgeApi.grants(grantForm.principalId.trim()) : Promise.resolve([]),
+  enabled: canQueryGrants,
 })
+function refreshGrants() {
+  if (canQueryGrants.value) return grants.refetch()
+}
 const indexVersions = useQuery({
   queryKey: computed(() => ['knowledge-index-versions', tenantCode.value]),
   queryFn: () => knowledgeApi.indexVersions(),
@@ -186,7 +197,7 @@ const grantScope = useMutation({
     }),
   onSuccess: () => {
     queryClient.invalidateQueries({
-      queryKey: ['knowledge-scope-grants', tenantCode.value, grantForm.principalId],
+      queryKey: ['knowledge-scope-grants', tenantCode.value, grantForm.principalId.trim()],
     })
     grantForm.scopeCode = ''
     ElMessage.success('知识范围已授权')
@@ -197,7 +208,7 @@ const revokeScope = useMutation({
   mutationFn: (scopeCode: string) => knowledgeApi.revoke(grantForm.principalId.trim(), scopeCode),
   onSuccess: () => {
     queryClient.invalidateQueries({
-      queryKey: ['knowledge-scope-grants', tenantCode.value, grantForm.principalId],
+      queryKey: ['knowledge-scope-grants', tenantCode.value, grantForm.principalId.trim()],
     })
     ElMessage.success('知识范围授权已移除')
   },
@@ -228,6 +239,7 @@ function openProfileDialog() {
   Object.assign(profileForm, {
     profileCode: '',
     strategy: 'KEYWORD',
+    queryExpansionPolicy: 'DISABLED' as QueryExpansionPolicy,
     maxResults: 10,
     minimumScore: 0,
     indexVersionId: indexVersions.data.value?.[0]?.id || 0,
@@ -325,12 +337,13 @@ async function onDocumentFileChange(event: Event) {
       <template #actions
         ><el-button
           text
+          :disabled="tab === 'grants' && !canQueryGrants"
           @click="
             tab === 'profiles'
               ? profiles.refetch()
               : tab === 'jobs'
                 ? jobs.refetch()
-                : grants.refetch()
+                : refreshGrants()
           "
           ><RefreshCw :size="15" />刷新</el-button
         ><el-button @click="previewVisible = true">回读引用</el-button
@@ -370,7 +383,7 @@ async function onDocumentFileChange(event: Event) {
       <el-form
         class="filter-form filter-form--knowledge-grants"
         inline
-        @submit.prevent="grants.refetch()"
+        @submit.prevent="refreshGrants"
       >
         <el-form-item label="主体 ID">
           <el-input v-model="grantForm.principalId" placeholder="例如 admin" clearable />
@@ -379,9 +392,7 @@ async function onDocumentFileChange(event: Event) {
           <el-input v-model="grantForm.scopeCode" placeholder="例如 hr" clearable />
         </el-form-item>
         <el-form-item class="filter-form__actions">
-          <el-button native-type="submit" :disabled="!grantForm.principalId.trim()"
-            >查询授权</el-button
-          >
+          <el-button native-type="submit" :disabled="!canQueryGrants">查询授权</el-button>
           <el-button
             type="primary"
             :disabled="!validGrant()"
@@ -421,11 +432,14 @@ async function onDocumentFileChange(event: Event) {
               variant="version"
               :status="row.status"
               :label="`第 ${row.version} 版`" /></template></el-table-column
-        ><el-table-column prop="strategy" label="策略" width="140" /><el-table-column
-          prop="maxResults"
-          label="Top K"
-          width="90"
-        /><el-table-column label="状态" width="120"
+        ><el-table-column prop="strategy" label="策略" width="140" />
+        <el-table-column label="查询扩展" width="130"
+          ><template #default="{ row }">{{
+            row.queryExpansionPolicy === 'RRF_V1' ? '主题词扩展' : '关闭'
+          }}</template></el-table-column
+        ><el-table-column prop="maxResults" label="Top K" width="90" /><el-table-column
+          label="状态"
+          width="120"
           ><template #default="{ row }"
             ><StatusBadge :status="row.status" /></template></el-table-column
         ><el-table-column label="操作" width="120"
@@ -551,6 +565,14 @@ async function onDocumentFileChange(event: Event) {
               :disabled="!selectedIndexSupportsVector()"
           /></el-select>
           <div class="form-help">向量与混合策略需要使用已生成 Embedding 的索引。</div></el-form-item
+        ><el-form-item label="查询扩展"
+          ><el-select v-model="profileForm.queryExpansionPolicy" class="full-width"
+            ><el-option label="关闭（单次查询）" value="DISABLED" />
+            <el-option label="主题词扩展" value="RRF_V1" />
+          </el-select>
+          <div class="form-help">
+            发布后固定；修改策略需要创建新版本。扩展查询沿用相同的知识范围与索引。
+          </div> </el-form-item
         ><el-form-item label="可用索引版本" required
           ><el-select
             v-model="profileForm.indexVersionId"

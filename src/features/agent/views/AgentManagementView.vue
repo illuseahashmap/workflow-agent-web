@@ -8,7 +8,10 @@ import { queryKeys } from '@/api/queryKeys'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import GraphRunTrace from '../components/GraphRunTrace.vue'
+import RunSnapshot from '../components/RunSnapshot.vue'
 import AgentProviderTable from '../components/AgentProviderTable.vue'
+import AgentRuntimeBindingButton from '../components/AgentRuntimeBindingButton.vue'
 import TableTagCell from '@/components/TableTagCell.vue'
 import TablePagination from '@/components/TablePagination.vue'
 import MetricCard from '@/components/MetricCard.vue'
@@ -1152,9 +1155,10 @@ function failureCategoryLabel(category: string) {
             class="run-result-card"
           >
             <small>执行结果</small>
-            <pre v-if="runDetailQuery.data.value.payload.outputSnapshotJson">{{
-              snapshotField(runDetailQuery.data.value.payload.outputSnapshotJson, 'content')
-            }}</pre>
+            <RunSnapshot
+              v-if="runDetailQuery.data.value.payload.outputSnapshotJson"
+              :snapshot="runDetailQuery.data.value.payload.outputSnapshotJson"
+            />
             <el-alert
               v-else
               :type="
@@ -1189,6 +1193,7 @@ function failureCategoryLabel(category: string) {
                 <el-button
                   v-if="
                     canExecuteRuns &&
+                    !runDetailQuery.data.value.run.processInstanceId &&
                     ['FAILED', 'TIMED_OUT', 'CANCELLED'].includes(
                       runDetailQuery.data.value.run.status,
                     )
@@ -1201,6 +1206,12 @@ function failureCategoryLabel(category: string) {
                 >
                   修复后重新执行
                 </el-button>
+                <router-link
+                  v-if="runDetailQuery.data.value.run.processInstanceId"
+                  :to="`/process-instances/${runDetailQuery.data.value.run.processInstanceId}`"
+                >
+                  查看流程与人工任务
+                </router-link>
               </div>
             </el-alert>
           </section>
@@ -1273,7 +1284,11 @@ function failureCategoryLabel(category: string) {
             </dl>
           </section>
 
-          <el-tabs class="run-detail-tabs">
+          <GraphRunTrace
+            v-if="runDetailQuery.data.value.graphTrace"
+            :detail="runDetailQuery.data.value"
+          />
+          <el-tabs v-else class="run-detail-tabs">
             <el-tab-pane label="输入与输出">
               <div class="run-payload-grid">
                 <article>
@@ -1354,7 +1369,7 @@ function failureCategoryLabel(category: string) {
                     <strong>#{{ checkpoint.sequenceNo }} {{ checkpoint.checkpointType }}</strong>
                     <span>{{ formatDateTime(checkpoint.createdAt) }}</span>
                   </header>
-                  <pre>{{ checkpoint.snapshotJson }}</pre>
+                  <RunSnapshot :snapshot="checkpoint.snapshotJson" />
                 </article>
               </div>
               <ListEmptyState
@@ -1596,7 +1611,7 @@ function failureCategoryLabel(category: string) {
             formatDateTime(row.publishedAt)
           }}</template></el-table-column
         >
-        <el-table-column label="操作" width="150" fixed="right"
+        <el-table-column label="操作" width="230" fixed="right"
           ><template #default="{ row }"
             ><el-button
               v-if="row.status === 'DRAFT'"
@@ -1610,11 +1625,9 @@ function failureCategoryLabel(category: string) {
               type="success"
               @click="publishVersion(row)"
               >发布</el-button
-            ><el-button v-else link type="primary" @click="openVersionEditor(row)"
-              >查看</el-button
-            ></template
-          ></el-table-column
-        >
+            ><el-button v-else link type="primary" @click="openVersionEditor(row)">查看</el-button
+            ><AgentRuntimeBindingButton :version="row" /></template
+        ></el-table-column>
       </el-table>
     </el-dialog>
 

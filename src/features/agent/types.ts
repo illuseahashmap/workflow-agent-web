@@ -100,6 +100,14 @@ export interface AgentProviderCommand {
   enabled: boolean
 }
 
+export interface AgentRuntimeBinding {
+  backend: 'NATIVE' | 'LANGGRAPH'
+  artifactDigest: string | null
+  stateSchemaVersion: 2
+  maxModelCalls: number
+  maxToolCalls: number
+}
+
 export interface AgentRun {
   id: number
   agentCode: string
@@ -248,7 +256,36 @@ export interface AgentRunSubmission {
   status: AgentRunStatus
 }
 
+export interface GraphCheckpoint {
+  checkpointId: string
+  parentCheckpointId: string | null
+  createdAt: string | null
+  step: number | null
+  source: string | null
+  status: string | null
+  stateJson: string
+  truncated: boolean
+  nodes: string[]
+  nextNodes: string[]
+  pendingTasks: Array<{ taskId: string; channel: string }>
+}
+
+export interface GraphCheckpointPage {
+  availability: 'AVAILABLE' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'NOT_APPLICABLE'
+  items: GraphCheckpoint[]
+  nextCursor: string | null
+}
+
+export interface GraphRunTrace {
+  source: string
+  models: Array<Record<string, string | number | boolean | null>>
+  steps: Array<Record<string, string | number | boolean | null>>
+  checkpointSummaries: Array<Record<string, string | number | boolean | null>>
+  recovery: Array<Record<string, string | number | boolean | null>>
+}
+
 export interface AgentRunDetail {
+  graphTrace?: GraphRunTrace | null
   run: AgentRun
   payload: AgentRunPayload
   attempts: AgentRunAttempt[]

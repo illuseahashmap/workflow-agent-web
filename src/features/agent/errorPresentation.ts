@@ -89,6 +89,13 @@ const catalog: Record<string, Omit<AgentErrorPresentation, 'code'>> = {
     action: 'WAIT_FOR_REVIEW',
     actionLabel: '检查结果策略后重试',
   },
+  AGENT_RESULT_STATUS_INVALID: {
+    title: '模型输出协议异常',
+    description:
+      '响应包含重复 JSON 字段或非法结果状态，不代表业务拒绝。请查看失败诊断；已转人工的实例应从人工任务处理。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '核对诊断并处理人工任务',
+  },
   AGENT_EXECUTION_ERROR: {
     title: 'Agent 执行异常',
     description: '执行过程中出现未分类异常。请保留运行编号和 Trace ID，交由管理员排查。',

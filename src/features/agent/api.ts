@@ -2,12 +2,14 @@ import { apiClient } from '@/api/http'
 import type { PageResult } from '@/types/api'
 import type {
   AgentDefinition,
+  AgentRuntimeBinding,
   AgentDefinitionCommand,
   AgentManualRunCommand,
   AgentProvider,
   AgentProviderCommand,
   AgentRun,
   AgentRunDetail,
+  GraphCheckpointPage,
   AgentRunStatus,
   AgentRuntimeOverview,
   AgentRunSubmission,
@@ -31,6 +33,10 @@ export interface AgentRunPageQuery {
 }
 
 export const agentApi = {
+  runtime: (versionId: number) =>
+    apiClient.get<AgentRuntimeBinding>(`/agents/versions/${versionId}/runtime`),
+  configureRuntime: (versionId: number, payload: AgentRuntimeBinding) =>
+    apiClient.put<AgentRuntimeBinding>(`/agents/versions/${versionId}/runtime`, payload),
   page: (params: AgentPageQuery) =>
     apiClient.get<PageResult<AgentDefinition>>('/agents', { params }),
   create: (payload: AgentDefinitionCommand) => apiClient.post<AgentDefinition>('/agents', payload),
@@ -76,6 +82,10 @@ export const agentProviderApi = {
 }
 
 export const agentRunApi = {
+  graphCheckpoints: (runId: number, before?: string) =>
+    apiClient.get<GraphCheckpointPage>(`/agent-runs/${runId}/graph-checkpoints`, {
+      params: { limit: 20, ...(before ? { before } : {}) },
+    }),
   page: (params: AgentRunPageQuery) =>
     apiClient.get<PageResult<AgentRun>>('/agent-runs', { params }),
   detail: async (runId: number) => {

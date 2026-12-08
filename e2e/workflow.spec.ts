@@ -535,6 +535,37 @@ for (const format of ['XLSX', 'DOCX']) {
   })
 }
 
+test('knowledge grant refresh never sends a blank principal', async ({ page }) => {
+  const principals: string[] = []
+  await page.route('**/api/knowledge/scope-grants?**', async (route) => {
+    principals.push(new URL(route.request().url()).searchParams.get('principalId') ?? '')
+    await route.fulfill({ json: { code: 'SUCCESS', data: [] } })
+  })
+  await page.goto('/knowledge')
+  await page.getByRole('button', { name: '主体范围授权' }).click()
+  const principal = page.getByPlaceholder('例如 admin')
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  await expect(refresh).toBeDisabled()
+  await principal.fill('   ')
+  await principal.press('Enter')
+  await expect(page.getByRole('button', { name: '查询授权' })).toBeDisabled()
+  expect(principals).toEqual([])
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/knowledge/scope-grants?')),
+    principal.fill(' admin '),
+  ])
+  await expect(refresh).toBeEnabled()
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/knowledge/scope-grants?')),
+    refresh.click(),
+  ])
+  await principal.fill('')
+  await principal.press('Enter')
+  await expect(refresh).toBeDisabled()
+  expect(principals.length).toBeGreaterThanOrEqual(2)
+  expect(principals.every((value) => value === 'admin')).toBe(true)
+})
+
 test('keeps the process definition workspace accessible', async ({ page }) => {
   await page.goto('/process-definitions')
   await expect(page.getByRole('main')).toBeVisible()
@@ -782,6 +813,75 @@ test('manages Agent definitions and inspects the execution ledger', async ({ pag
   await expect(drawer.getByText('Trace ID：trace-91')).toBeVisible()
 })
 
+for (const versionStatus of ['DRAFT', 'PUBLISHED']) {
+  test(`configures the runtime only for ${versionStatus} versions`, async ({ page }) => {
+    await page.route('**/api/agents/41/versions', async (route) => {
+      await route.fulfill({
+        json: {
+          code: 'SUCCESS',
+          data: [
+            {
+              id: 51,
+              definitionId: 41,
+              version: 1,
+              status: versionStatus,
+              executionMode: 'PLATFORM_AGENT',
+              systemPrompt: 'test',
+              timeoutSeconds: 120,
+              failurePolicy: 'MANUAL_REVIEW',
+              toolCodes: [],
+            },
+          ],
+        },
+      })
+    })
+    await page.route('**/api/agents/versions/51/runtime', async (route) => {
+      await route.fulfill({
+        json: {
+          code: 'SUCCESS',
+          data:
+            route.request().method() === 'PUT'
+              ? route.request().postDataJSON()
+              : {
+                  backend: 'NATIVE',
+                  artifactDigest: null,
+                  stateSchemaVersion: 2,
+                  maxModelCalls: 6,
+                  maxToolCalls: 4,
+                },
+        },
+      })
+    })
+    await page.goto('/agents')
+    await page.getByLabel('Agent 定义').getByRole('button', { name: '版本管理' }).click()
+    await page.getByRole('button', { name: '运行引擎', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '版本运行引擎', exact: true })
+    await expect(dialog.getByRole('radio', { name: '原生', exact: true })).toBeChecked()
+    if (versionStatus === 'PUBLISHED') {
+      await expect(dialog.getByRole('radio', { name: 'LangGraph' })).toBeDisabled()
+      await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
+    } else {
+      await dialog.getByRole('radio', { name: 'LangGraph' }).press('Space')
+      await expect(dialog.getByRole('radio', { name: 'LangGraph' })).toBeChecked()
+      await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+      await dialog.getByLabel('已部署的图版本指纹（SHA-256）').fill('a'.repeat(64))
+      const saved = page.waitForRequest(
+        (request) =>
+          request.url().endsWith('/agents/versions/51/runtime') && request.method() === 'PUT',
+      )
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      expect((await saved).postDataJSON()).toEqual({
+        backend: 'LANGGRAPH',
+        artifactDigest: 'a'.repeat(64),
+        stateSchemaVersion: 2,
+        maxModelCalls: 6,
+        maxToolCalls: 4,
+      })
+      await expect(dialog).toBeHidden()
+    }
+  })
+}
+
 test('keeps Agent list pagination anchored when result sets are empty', async ({ page }) => {
   await page.goto('/agents')
 
@@ -872,4 +972,41 @@ test('keeps designer operations and properties available on mobile', async ({ pa
   await page.getByRole('button', { name: '更多流程图操作' }).click()
   await expect(page.getByRole('menuitem', { name: '导入流程图' })).toBeVisible()
   await expect(page.getByText('流程概览', { exact: true })).toBeVisible()
+})
+
+test('retrieval profile expansion defaults off and requires explicit opt-in', async ({ page }) => {
+  await page.route('**/api/knowledge/index-versions**', async (route) => {
+    await route.fulfill({
+      json: {
+        code: 'SUCCESS',
+        data: [
+          { id: 41, sourceCode: 'policy', version: 1, embeddingModel: 'NONE', status: 'ACTIVE' },
+        ],
+      },
+    })
+  })
+  const policies: string[] = []
+  await page.route('**/api/knowledge/retrieval-profiles', async (route) => {
+    policies.push(route.request().postDataJSON().queryExpansionPolicy)
+    await route.fulfill({ json: { code: 'SUCCESS', data: { id: 1 } } })
+  })
+  await page.goto('/knowledge')
+  for (const policy of ['DISABLED', 'RRF_V1']) {
+    await page.getByRole('button', { name: '新增 Profile', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('关闭（单次查询）', { exact: true })).toBeVisible()
+    await dialog.getByPlaceholder('例如 employee-search').fill('policy-test')
+    await dialog.getByPlaceholder('多个范围用逗号分隔，例如 hr,policy').fill('policy')
+    await expect(dialog.getByText('policy · 第 1 版 · NONE', { exact: true })).toBeVisible()
+    await dialog
+      .locator('.el-form-item')
+      .filter({ hasText: '查询扩展' })
+      .locator('.el-select__wrapper')
+      .click()
+    const labels: Record<string, string> = { DISABLED: '关闭（单次查询）', RRF_V1: '主题词扩展' }
+    await page.getByRole('option', { name: labels[policy], exact: true }).click()
+    await dialog.getByRole('button', { name: '创建草稿', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
+  expect(policies).toEqual(['DISABLED', 'RRF_V1'])
 })
