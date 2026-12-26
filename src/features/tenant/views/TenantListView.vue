@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
 import { Plus, RefreshCw, Search } from '@lucide/vue'
@@ -18,12 +18,17 @@ import { formatDateTime } from '@/utils/format'
 import { tenantApi } from '../api'
 import { useAuthStore } from '@/stores/auth'
 import TenantCapacityDialog from '../components/TenantCapacityDialog.vue'
+import TenantCallDrawer from '../components/TenantCallDrawer.vue'
 import type { TenantCommand, WorkflowTenant } from '../types'
 
 const auth = useAuthStore()
 const canConfigureCapacity = computed(() => auth.user?.roles.includes('PLATFORM_ADMIN') ?? false)
 const capacityVisible = ref(false)
 const capacityTenant = ref<WorkflowTenant>()
+const reconciliationTenant = ref<WorkflowTenant>()
+watch([() => auth.user?.userId, () => auth.user?.tenantCode, canConfigureCapacity], () => {
+  reconciliationTenant.value = undefined
+})
 function openCapacity(tenant?: WorkflowTenant) {
   capacityTenant.value = tenant
   capacityVisible.value = true
@@ -190,10 +195,16 @@ async function toggle(item: WorkflowTenant) {
           ><template #default="{ row }">{{
             formatDateTime(row.updatedAt)
           }}</template></el-table-column
-        ><el-table-column label="操作" :width="canConfigureCapacity ? 240 : 150" fixed="right"
+        ><el-table-column label="操作" :width="canConfigureCapacity ? 280 : 150" fixed="right"
           ><template #default="{ row }"
             ><el-button v-if="canConfigureCapacity" link type="primary" @click="openCapacity(row)"
               >资源配额</el-button
+            ><el-button
+              v-if="canConfigureCapacity"
+              link
+              type="primary"
+              @click="reconciliationTenant = row"
+              >外呼对账</el-button
             ><el-button link type="primary" @click="edit(row)">编辑</el-button
             ><el-button link :type="row.enabled ? 'danger' : 'success'" @click="toggle(row)">{{
               row.enabled ? '禁用' : '启用'
@@ -247,6 +258,12 @@ async function toggle(item: WorkflowTenant) {
       v-model="capacityVisible"
       :tenant-code="capacityTenant?.tenantCode"
       :tenant-name="capacityTenant?.tenantName"
+    />
+    <TenantCallDrawer
+      v-if="canConfigureCapacity && reconciliationTenant"
+      :key="reconciliationTenant.tenantCode"
+      :tenant="reconciliationTenant"
+      @close="reconciliationTenant = undefined"
     />
   </DirectoryPageShell>
 </template>

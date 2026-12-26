@@ -8,7 +8,14 @@ Workflow management frontend for `workflow-agent-service`.
 - Process instance list, tracking diagram, task/variable details, termination and task transfer
 - Assignment rule CRUD with BPMN task-mode validation and version inheritance
 - Tenant CRUD, enable/disable operations and enabled-tenant refresh
+- Platform-admin reconciliation of quarantined model requests by tenant and parent or child run
 - Responsive workspace, typed API client, unit tests and Playwright workflow tests
+
+## Reconciling model calls
+
+Open **租户管理 → 外呼对账** with a platform administrator account. Check the request ID, body digest and resource against the trusted gateway. For a pending attempt, upload the original signed receipt (up to 8192 bytes). The service verifies the signature and records the settlement. This releases only the matching call permit and leaves the workflow result unchanged.
+
+Wait for both runs to finish before uploading. Investigate disputes separately and use the existing two-operator process for legacy calls. The service repository documents the V94 migration, opt-in configuration and file contract in `docs/operations/version-runtime-and-call-reconciliation.md`.
 
 ## Stack
 
