@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Layers, Plus } from '@lucide/vue'
-import { upgradeToolPolicy, type PolicyForm } from '../toolPolicy'
+import { DELEGATE_AGENT, upgradeToolPolicy, type PolicyForm } from '../toolPolicy'
+import DelegationEditor from './DelegationEditor.vue'
 
 type Option = { value: string; label: string }
 const props = defineProps<{
+  definitionId?: number
   tools: Option[]
   fields: Option[]
   decisions: string[]
@@ -23,7 +25,9 @@ const shared = computed(() =>
   ),
 )
 const exclusive = computed(() =>
-  props.tools.filter((tool) => !policy.value.common.includes(tool.value)),
+  props.tools.filter(
+    (tool) => tool.value !== DELEGATE_AGENT && !policy.value.common.includes(tool.value),
+  ),
 )
 const required = computed(() =>
   props.tools.filter((tool) => policy.value.required.includes(tool.value)),
@@ -49,7 +53,7 @@ function enable() {
       <el-switch
         v-model="policy.enabled"
         aria-label="启用工具策略"
-        :disabled="readonly || !!policy.error"
+        :disabled="readonly || !!policy.error || !!policy.delegation"
         @change="enable"
       />
     </header>
@@ -119,6 +123,12 @@ function enable() {
           必需回执不限定顺序。只有其他工具依赖某个结果时，再指定前置工具。
         </p>
       </div>
+      <DelegationEditor
+        v-if="policy.delegation"
+        v-model="policy.delegation"
+        :readonly="locked"
+        :definition-id="definitionId"
+      />
       <div class="block">
         <div class="row">
           <h4>业务工具组</h4>

@@ -9,6 +9,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import GraphRunTrace from '../components/GraphRunTrace.vue'
+import RunFamily from '../components/RunFamily.vue'
 import RunSnapshot from '../components/RunSnapshot.vue'
 import AgentProviderTable from '../components/AgentProviderTable.vue'
 import AgentRuntimeBindingButton from '../components/AgentRuntimeBindingButton.vue'
@@ -30,6 +31,8 @@ import { useAgentSchemaEditor } from '../composables/useAgentSchemaEditor'
 import SchemaFieldsEditor from '../components/SchemaFieldsEditor.vue'
 import ToolPolicyEditor from '../components/ToolPolicyEditor.vue'
 import {
+  DELEGATE_AGENT,
+  selectDelegation,
   policyContext,
   loadToolPolicy,
   policyIssue,
@@ -145,6 +148,10 @@ const runDetailQuery = useQuery({
     return status && ['QUEUED', 'RUNNING'].includes(status) ? 1000 : false
   },
 })
+const isChildRun = computed(() => {
+  const run = runDetailQuery.data.value?.run
+  return Boolean(run?.parentRunId || run?.triggerType === 'DELEGATED')
+})
 watch(
   () => runDetailQuery.data.value?.run.status,
   (status) => {
@@ -229,7 +236,9 @@ async function pauseActiveRun() {
 
 async function resumePausedRun() {
   const reason = await promptRequired(
-    '恢复后会创建新的 Attempt，并从最近的完整检查点继续。',
+    isChildRun.value || runDetailQuery.data.value?.graphTrace
+      ? '恢复后会从检查点继续，原有截止时间与调用预算保持不变。'
+      : '恢复后会创建新的 Attempt，并从最近的完整检查点继续。',
     '恢复 Agent 运行',
     { inputPlaceholder: '请输入恢复说明', inputValidator: (value) => value.trim().length > 0 },
   )
@@ -386,6 +395,7 @@ const policyTools = computed(() => {
     ]),
   )
   catalog.set('knowledge_search', '知识检索')
+  catalog.set(DELEGATE_AGENT, '委派子 Agent')
   return (versionForm.toolCodes ?? []).map((value) => ({
     value,
     label: catalog.get(value) ?? value,
@@ -400,7 +410,7 @@ const policyError = computed(() => {
     versionForm.toolCodes ?? [],
     inputOptions.value.map((field) => field.value),
     decisionValues.value,
-    policyScope.value,
+    { ...policyScope.value, parentTimeout: versionForm.timeoutSeconds },
   )
 })
 const retrievalProfilesQuery = useQuery({
@@ -637,8 +647,8 @@ function changeRunPage(pageNum: number, pageSize: number) {
   Object.assign(runQuery, { pageNum, pageSize })
   appliedRunQuery.value = { ...runQuery }
 }
-function openRunDetail(run: AgentRun) {
-  selectedRunId.value = run.id
+function openRunDetail(run: AgentRun | number) {
+  selectedRunId.value = typeof run === 'number' ? run : run.id
   runDetailVisible.value = true
 }
 
@@ -995,6 +1005,9 @@ function failureCategoryLabel(category: string) {
                 <el-table-column label="Agent" min-width="190"
                   ><template #default="{ row }"
                     ><strong>{{ row.agentName }}</strong>
+                    <div v-if="row.parentRunId" class="cell-secondary">
+                      子任务 · 主任务 #{{ row.parentRunId }}
+                    </div>
                     <div class="cell-secondary">
                       {{ row.agentCode }} · 版本 {{ row.agentVersion }}
                     </div></template
@@ -1120,6 +1133,8 @@ function failureCategoryLabel(category: string) {
             </div>
           </section>
 
+          <RunFamily :detail="runDetailQuery.data.value" @open="openRunDetail" />
+
           <section class="run-diagnostics-card">
             <div>
               <small>Trace ID</small>
@@ -1158,7 +1173,9 @@ function failureCategoryLabel(category: string) {
               {{
                 runDetailQuery.data.value.run.status === 'PAUSED'
                   ? '运行已停在持久化安全边界，可从最近检查点恢复'
-                  : '可协作式暂停或取消当前运行'
+                  : isChildRun
+                    ? '可暂停当前子任务，主任务的截止时间保持不变'
+                    : '可协作式暂停或取消当前运行'
               }}
             </span>
             <el-button
@@ -1182,6 +1199,7 @@ function failureCategoryLabel(category: string) {
               恢复运行
             </el-button>
             <el-button
+              v-if="!isChildRun"
               type="danger"
               plain
               size="small"
@@ -1238,6 +1256,7 @@ function failureCategoryLabel(category: string) {
                 <el-button
                   v-if="
                     canExecuteRuns &&
+                    !isChildRun &&
                     !runDetailQuery.data.value.run.processInstanceId &&
                     ['FAILED', 'TIMED_OUT', 'CANCELLED'].includes(
                       runDetailQuery.data.value.run.status,
@@ -1728,8 +1747,26 @@ function failureCategoryLabel(category: string) {
             collapse-tags-tooltip
             :disabled="editingVersion?.status === 'PUBLISHED'"
             :loading="publishedMcpToolsQuery.isFetching.value"
-            placeholder="选择已发布的只读 MCP 工具"
+            placeholder="选择平台工具或已发布的只读 MCP 工具"
+            @change="
+              selectDelegation(toolPolicy, versionForm.toolCodes?.includes(DELEGATE_AGENT) ?? false)
+            "
           >
+            <el-option
+              label="委派子 Agent · 平台内置"
+              :value="DELEGATE_AGENT"
+              :disabled="toolPolicy.legacy || !!toolPolicy.error || policyScope.delegationBlocked"
+            >
+              <span class="mcp-tool-option">
+                <span>委派子 Agent</span>
+                <StatusBadge
+                  variant="category"
+                  status="READ_ONLY"
+                  label="LangGraph v2"
+                  tone="success"
+                />
+              </span>
+            </el-option>
             <el-option label="知识检索 · 平台内置" value="knowledge_search">
               <span class="mcp-tool-option">
                 <span>知识检索</span>
@@ -1756,6 +1793,10 @@ function failureCategoryLabel(category: string) {
           <div class="form-help">
             平台内置只读工具与已审核发布的 MCP 快照均可选择。工具集合会随 Agent
             版本冻结，流程节点只能继续缩小范围。
+            <template v-if="toolPolicy.legacy">请先升级旧版工具策略，再配置子 Agent。</template>
+            <template v-else-if="policyScope.delegationBlocked"
+              >事实清单和预规划暂不支持子 Agent 委派。</template
+            >
           </div>
         </el-form-item>
         <el-alert
@@ -1811,6 +1852,7 @@ function failureCategoryLabel(category: string) {
             versionForm.executionMode === 'PLATFORM_AGENT' || toolPolicy.enabled || toolPolicy.error
           "
           v-model="toolPolicy"
+          :definition-id="editingVersion?.definitionId"
           :tools="policyTools"
           :fields="inputOptions"
           :decisions="decisionValues"

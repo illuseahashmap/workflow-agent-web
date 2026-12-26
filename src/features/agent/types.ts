@@ -31,7 +31,21 @@ export interface ToolDecisionGuard {
   allow_only: string[]
 }
 
+export interface DelegationExpert {
+  alias: string
+  version_id: number
+  description: string
+}
+
+export interface AgentDelegation {
+  max_children: number
+  timeout_seconds: number
+  reserve_seconds: number
+  experts: DelegationExpert[]
+}
+
 export interface AgentToolPolicy {
+  delegation?: AgentDelegation
   version: 1 | 2
   required_first: string
   required_tools?: string[]
@@ -128,6 +142,9 @@ export interface AgentRuntimeBinding {
 }
 
 export interface AgentRun {
+  triggerType?: string
+  parentRunId?: number | null
+  delegationExpert?: string | null
   id: number
   agentCode: string
   agentName: string
@@ -304,6 +321,7 @@ export interface GraphRunTrace {
 }
 
 export interface AgentRunDetail {
+  children?: AgentRun[]
   graphTrace?: GraphRunTrace | null
   run: AgentRun
   payload: AgentRunPayload

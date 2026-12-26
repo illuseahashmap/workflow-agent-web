@@ -6,6 +6,7 @@ import {
   policyIssue,
   policyPayload,
   selectableFields,
+  selectDelegation,
   upgradeToolPolicy,
 } from '@/features/agent/toolPolicy'
 
@@ -186,5 +187,82 @@ describe('versioned tool policy', () => {
       outputSchema: JSON.stringify({ 'x-graph-tool-policy': { ...v2, new_setting: true } }),
     })
     expect(() => policyPayload(form)).toThrow('阻止覆盖')
+  })
+})
+
+describe('serial child delegation', () => {
+  const selected = [...tools, 'delegate_agent']
+  const delegation = {
+    max_children: 1,
+    timeout_seconds: 30,
+    reserve_seconds: 8,
+    experts: [{ alias: 'repair', version_id: 78, description: '判断维修范围' }],
+  }
+  const policy = {
+    ...v2,
+    common_tools: ['info', 'delegate_agent'],
+    required_tools: ['info', 'delegate_agent'],
+    delegation,
+  }
+  it('preserves the frozen policy across unrelated edits and only removes it on request', () => {
+    const form = loadToolPolicy({ toolPolicy: policy })
+    expect(policyIssue(form, selected, fields, [])).toBe('')
+    expect(policyPayload(form)).toEqual({ toolPolicy: policy })
+    form.delegation!.experts[0]!.alias = 'warranty'
+    expect(policy.delegation.experts[0]!.alias).toBe('repair')
+    selectDelegation(form, false)
+    expect(policyPayload(form)).toEqual({ toolPolicy: v2 })
+    selectDelegation(form, true)
+    expect(policyPayload(form).toolPolicy?.delegation?.experts[0]?.alias).toBe('warranty')
+    const futureExpert = { ...delegation.experts[0]!, future_option: true }
+    const stale = loadToolPolicy({
+      toolPolicy: {
+        ...policy,
+        delegation: {
+          ...delegation,
+          experts: [futureExpert],
+        },
+      },
+    })
+    expect(() => policyPayload(stale)).toThrow('阻止覆盖')
+  })
+  it('adds a mandatory common tool only on explicit selection and leaves legacy untouched', () => {
+    const legacy = loadToolPolicy({ toolPolicy: v1 })
+    selectDelegation(legacy, true)
+    expect(policyPayload(legacy)).toEqual({ toolPolicy: v1 })
+    const blank = loadToolPolicy()
+    selectDelegation(blank, true)
+    expect(blank.enabled).toBe(true)
+    expect(blank.common).toEqual(['delegate_agent'])
+    expect(blank.required).toEqual(['delegate_agent'])
+    expect(policyIssue(blank, selected, fields, [])).toContain('别名')
+    blank.delegation = delegation
+    expect(policyIssue(blank, selected, fields, [])).toBe('')
+    blank.required = []
+    expect(policyIssue(blank, selected, fields, [])).toContain('必需回执')
+    selectDelegation(blank, false)
+    expect(policyPayload(blank)).toEqual({})
+  })
+  it('checks reserve, fallback diversity, expert aliases, versions, role and conflicting modes', () => {
+    const form = loadToolPolicy({ toolPolicy: policy })
+    const issue = () => policyIssue(form, selected, fields, [])
+    expect(
+      policyIssue(form, selected, fields, [], { ...policyContext(), parentTimeout: 9 }),
+    ).toContain('预留时间')
+    expect(policyIssue(form, selected, fields, [], policyContext(schema))).toContain('预规划')
+    form.delegation!.max_children = 2
+    expect(issue()).toContain('委派次数')
+    form.delegation!.experts.push({ ...delegation.experts[0]! })
+    expect(issue()).toContain('别名')
+    const second = form.delegation!.experts[1]!
+    second.alias = 'warranty'
+    expect(issue()).toContain('版本')
+    second.version_id = 79
+    second.description = '  '
+    expect(issue()).toContain('职责')
+    second.description = '核定保修期限'
+    expect(issue()).toBe('')
+    form.delegation!.timeout_seconds = 3601
+    expect(issue()).toContain('3600')
   })
 })

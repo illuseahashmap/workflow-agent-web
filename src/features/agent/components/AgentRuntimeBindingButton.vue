@@ -15,6 +15,7 @@ const valid = computed(() => {
   const value = configuration.value
   return (
     value &&
+    (!props.version.toolPolicy?.delegation || value.backend === 'LANGGRAPH') &&
     (value.backend === 'NATIVE' ||
       (/^[a-f0-9]{64}$/.test(value.artifactDigest || '') &&
         Number.isInteger(value.maxModelCalls) &&
@@ -62,11 +63,15 @@ async function save() {
   <el-button link type="primary" @click="open">运行引擎</el-button>
   <el-dialog v-model="visible" title="版本运行引擎" width="560px" append-to-body>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <p>运行引擎与调用预算随版本发布锁定。已有版本默认使用原生执行。</p>
+    <p v-if="version.toolPolicy?.delegation">
+      子 Agent 委派需要 LangGraph
+      v2。主子任务共享调用预算，请为专家执行、可能的改派和主任务收尾预留调用次数。
+    </p>
+    <p v-else>运行引擎与调用预算随版本发布锁定。已有版本默认使用原生执行。</p>
     <el-form v-if="configuration" label-position="top" :disabled="busy || !editable">
       <el-form-item label="执行引擎">
         <el-radio-group v-model="configuration.backend">
-          <el-radio value="NATIVE">原生</el-radio>
+          <el-radio value="NATIVE" :disabled="!!version.toolPolicy?.delegation">原生</el-radio>
           <el-radio
             value="LANGGRAPH"
             :disabled="busy || !editable || version.executionMode !== 'PLATFORM_AGENT'"

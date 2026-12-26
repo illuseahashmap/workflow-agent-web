@@ -1010,3 +1010,62 @@ test('retrieval profile expansion defaults off and requires explicit opt-in', as
   }
   expect(policies).toEqual(['DISABLED', 'RRF_V1'])
 })
+
+test('主子任务可双向查看，子任务不能独立重新执行', async ({ page }) => {
+  const parent = {
+    id: 91,
+    agentName: '客服预检',
+    agentCode: 'support',
+    agentVersion: 1,
+    triggerType: 'MANUAL_TEST',
+    status: 'RUNNING',
+    createdAt: '2026-08-08T08:00:00+08:00',
+  }
+  const child = {
+    ...parent,
+    id: 92,
+    parentRunId: 91,
+    triggerType: 'DELEGATED',
+    delegationExpert: 'repair',
+    agentName: '维修专家',
+    agentCode: 'repair',
+    status: 'TIMED_OUT',
+    errorCode: 'MODEL_TIMEOUT',
+  }
+  const paused = {
+    ...child,
+    id: 93,
+    agentName: '保修专家',
+    delegationExpert: 'warranty',
+    status: 'PAUSED',
+    errorCode: undefined,
+  }
+  for (const run of [parent, child, paused]) {
+    await page.route('**/api/agent-runs/' + run.id, (route) =>
+      route.fulfill({
+        json: {
+          code: 'SUCCESS',
+          message: 'success',
+          data: { run, children: run.id === 91 ? [child, paused] : [], payload: {} },
+        },
+      }),
+    )
+  }
+  await page.goto('/agents')
+  await page.getByRole('tab', { name: '运行记录' }).click()
+  await page.getByLabel('运行记录').getByRole('button', { name: '详情' }).click()
+  const main = page.getByRole('dialog', { name: '运行详情 #91' })
+  const family = main.getByRole('region', { name: '主子任务' })
+  await expect(family.getByTitle('TIMED_OUT')).toBeVisible()
+  await family.getByRole('button', { name: '查看子任务 #92' }).click()
+  const detail = page.getByRole('dialog', { name: '运行详情 #92' })
+  await expect(detail.getByText('子任务 · repair')).toBeVisible()
+  await expect(detail.getByRole('button', { name: '修复后重新执行' })).toHaveCount(0)
+  await detail.getByRole('button', { name: '查看主任务 #91' }).click()
+  await expect(family.getByText('维修专家 · 版本 1')).toBeVisible()
+  await family.getByRole('button', { name: '查看子任务 #93' }).click()
+  const suspended = page.getByRole('dialog', { name: '运行详情 #93' })
+  await expect(suspended.getByText(/主任务暂停期间/)).toBeVisible()
+  await expect(suspended.getByRole('button', { name: '恢复运行' })).toBeVisible()
+  await expect(suspended.getByRole('button', { name: '取消运行' })).toHaveCount(0)
+})

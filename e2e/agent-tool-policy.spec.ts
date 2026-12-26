@@ -93,6 +93,24 @@ async function editVersion(page: Page, status = 'DRAFT', initial: typeof policy 
           total: 1,
         },
         '/api/agents/1/versions': [version],
+        '/api/agents/published-versions': {
+          records: [
+            {
+              id: 2,
+              definitionId: 1,
+              agentName: '递归委派',
+              version: 2,
+              executionMode: 'PLATFORM_AGENT',
+            },
+            {
+              id: 9,
+              definitionId: 2,
+              agentName: '维修专家',
+              version: 4,
+              executionMode: 'PLATFORM_AGENT',
+            },
+          ],
+        },
         '/api/agents/1/versions/3': version,
         '/api/agent-providers/enabled': [{ id: 1, name: '本地模拟' }],
         '/api/knowledge/retrieval-profiles': {
@@ -207,4 +225,33 @@ test('已发布策略只读，窄屏可查看长工具名', async ({ page }, tes
   expect(await section.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
     true,
   )
+})
+
+test('从工具集选择子 Agent，按版本委派并保留其他工具策略', async ({ page }, testInfo) => {
+  const section = await editVersion(page)
+  await page.getByRole('combobox', { name: '工具集', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: /委派子 Agent/ }).click()
+  await page.keyboard.press('Escape')
+  const delegation = section.getByRole('region', { name: '子 Agent 委派' })
+  await expect(delegation).toBeVisible()
+  await delegation.getByRole('textbox', { name: '专家别名' }).fill('repair')
+  await delegation.getByRole('combobox', { name: '已发布版本' }).press('ArrowDown')
+  await expect(page.getByRole('option', { name: /递归委派/ })).toHaveCount(0)
+  await page.getByRole('option', { name: /维修专家/ }).click()
+  await delegation.getByRole('textbox', { name: '专家职责' }).fill('判断维修范围')
+  await expect(section.getByRole('alert')).toHaveCount(0)
+  await delegation.screenshot({ path: testInfo.outputPath('delegation.png') })
+  const body = await saveDraft(page)
+  expect(body.toolCodes).toEqual(['knowledge_search', longCode, 'delegate_agent'])
+  expect(body.toolPolicy).toEqual({
+    ...policy,
+    common_tools: ['knowledge_search', 'delegate_agent'],
+    required_tools: ['knowledge_search', 'delegate_agent'],
+    delegation: {
+      max_children: 1,
+      timeout_seconds: 60,
+      reserve_seconds: 10,
+      experts: [{ alias: 'repair', version_id: 9, description: '判断维修范围' }],
+    },
+  })
 })
