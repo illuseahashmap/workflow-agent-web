@@ -8,14 +8,14 @@ export interface WorkflowAuditEvent {
   actorType: string
   actorId: string
   actorUsername: string
-  processInstanceId: string
-  processDefinitionKey: string
-  taskId: string
-  subject: string
-  previousState: string
-  nextState: string
-  reason: string
-  traceId: string
+  processInstanceId: string | null
+  processDefinitionKey: string | null
+  taskId: string | null
+  subject: string | null
+  previousState: string | null
+  nextState: string | null
+  reason: string | null
+  traceId: string | null
   occurredAt: string
 }
 

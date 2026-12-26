@@ -38,6 +38,7 @@ export interface DelegationExpert {
 }
 
 export interface AgentDelegation {
+  result_fields?: string[]
   max_children: number
   timeout_seconds: number
   reserve_seconds: number
@@ -141,7 +142,20 @@ export interface AgentRuntimeBinding {
   maxToolCalls: number
 }
 
+export type DelegationOutcome =
+  | 'WAITING_HANDOFF'
+  | 'IN_PROGRESS'
+  | 'NOT_APPLICABLE'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'TIMED_OUT'
+  | 'CANCELLED'
+  | 'UNVERIFIED'
+
 export interface AgentRun {
+  executionBackend?: 'NATIVE' | 'LANGGRAPH' | null
+  delegationOutcome?: DelegationOutcome | null
+  delegationReceived?: boolean | null
   triggerType?: string
   parentRunId?: number | null
   delegationExpert?: string | null

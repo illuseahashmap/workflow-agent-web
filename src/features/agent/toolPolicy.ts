@@ -28,7 +28,8 @@ export const DELEGATE_AGENT = 'delegate_agent'
 function supportedDelegation(item: unknown): item is AgentDelegation {
   return (
     isObject(item) &&
-    Object.keys(item).length === 4 &&
+    Object.keys(item).length === ('result_fields' in item ? 5 : 4) &&
+    (!('result_fields' in item) || strings(item.result_fields)) &&
     typeof item.max_children === 'number' &&
     typeof item.timeout_seconds === 'number' &&
     typeof item.reserve_seconds === 'number' &&
@@ -125,6 +126,9 @@ export function loadToolPolicy(
     delegation: policy.delegation && {
       ...policy.delegation,
       experts: policy.delegation.experts.map((expert) => ({ ...expert })),
+      ...(policy.delegation.result_fields && {
+        result_fields: [...policy.delegation.result_fields],
+      }),
     },
     legacy: policy.version === 1,
     first: policy.required_first,
@@ -165,7 +169,59 @@ export function selectableFields(fields: SchemaField[]) {
     )
 }
 
+export type DelegationField = { value: string; label: string; type: string }
+const fieldName = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+const scalarTypes = ['string', 'number', 'boolean', 'integer']
+
+// The editable representation defaults unknown types to string. Use the serialized
+// contract here so a union or untyped property never becomes a match by accident.
+export function delegationFields(schema?: string): DelegationField[] {
+  if (!schema?.trim()) return []
+  try {
+    const root: unknown = JSON.parse(schema)
+    if (
+      !isObject(root) ||
+      root.type !== 'object' ||
+      !strings(root.required) ||
+      !isObject(root.properties)
+    )
+      return []
+    const required = new Set(root.required)
+    return Object.entries(root.properties).flatMap(([name, node]) => {
+      if (
+        !required.has(name) ||
+        !fieldName.test(name) ||
+        !isObject(node) ||
+        typeof node.type !== 'string' ||
+        !scalarTypes.includes(node.type)
+      )
+        return []
+      return [{ value: name, label: name + ' · ' + node.type, type: node.type }]
+    })
+  } catch {
+    return []
+  }
+}
+
+export function fieldMismatches(
+  selected: string[] | undefined,
+  parent: DelegationField[],
+  childSchema?: string,
+) {
+  if (!selected?.length) return []
+  const child = delegationFields(childSchema)
+  return selected.filter(
+    (name) =>
+      !parent.some(
+        (field) =>
+          field.value === name &&
+          child.some((candidate) => candidate.value === name && candidate.type === field.type),
+      ),
+  )
+}
+
 interface PolicyContext {
+  resultFields?: DelegationField[]
   checklist: string[]
   verification: boolean
   delegationBlocked?: boolean
@@ -181,6 +237,7 @@ export function policyContext(schema?: string): PolicyContext {
     const checklist = root['x-graph-checklist']
     const facts = isObject(checklist) ? checklist.required_facts : null
     return {
+      resultFields: delegationFields(schema),
       verification: 'x-graph-verification' in root,
       delegationBlocked: 'x-graph-planning' in root || 'x-graph-checklist' in root,
       checklist: Array.isArray(facts)
@@ -212,6 +269,18 @@ function delegationIssue(form: PolicyForm, tools: string[], context: PolicyConte
     return '子 Agent 委派暂不支持事实清单或预规划。'
   if (!form.common.includes(DELEGATE_AGENT) || !form.required.includes(DELEGATE_AGENT))
     return '请将「委派子 Agent」同时加入公共工具和必需回执。'
+  const selected = delegation.result_fields
+  if (selected !== undefined) {
+    if (
+      !selected.length ||
+      selected.length > 16 ||
+      selected.length !== new Set(selected).size ||
+      selected.some((name) => !fieldName.test(name))
+    )
+      return '请选取 1 至 16 个不重复的结果字段，或清空选择关闭核对。'
+    if (selected.some((name) => !context.resultFields?.some((field) => field.value === name)))
+      return '核对字段已不在主任务的必填输出中，或字段类型不支持。请重新选择。'
+  }
   if (![1, 2].includes(delegation.max_children)) return '每次主任务最多可串行委派 1 或 2 次。'
   if (
     [delegation.timeout_seconds, delegation.reserve_seconds].some(

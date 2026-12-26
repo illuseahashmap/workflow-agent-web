@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Layers, Plus } from '@lucide/vue'
-import { DELEGATE_AGENT, upgradeToolPolicy, type PolicyForm } from '../toolPolicy'
+import {
+  DELEGATE_AGENT,
+  upgradeToolPolicy,
+  type PolicyForm,
+  type DelegationField,
+} from '../toolPolicy'
 import DelegationEditor from './DelegationEditor.vue'
 
 type Option = { value: string; label: string }
 const props = defineProps<{
   definitionId?: number
+  resultFields: DelegationField[]
   tools: Option[]
   fields: Option[]
   decisions: string[]
@@ -128,6 +134,7 @@ function enable() {
         v-model="policy.delegation"
         :readonly="locked"
         :definition-id="definitionId"
+        :result-fields="resultFields"
       />
       <div class="block">
         <div class="row">

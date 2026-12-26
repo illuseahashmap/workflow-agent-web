@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
-const props = defineProps<{ snapshot: string | null | undefined }>()
+const props = defineProps<{ snapshot: string | null | undefined; delegation?: boolean }>()
 function parse(value: unknown): unknown {
   if (typeof value !== 'string') return value
   try {
@@ -14,6 +14,7 @@ function parse(value: unknown): unknown {
 const envelope = computed(() => parse(props.snapshot))
 const content = computed(() => {
   const root = envelope.value
+  if (props.delegation) return root
   return parse(root && typeof root === 'object' && 'content' in root ? root.content : root)
 })
 const fields = computed(() =>
@@ -40,6 +41,11 @@ const labels: Record<string, string> = {
   correction_id: '纠偏标识',
   context_resume: '上下文恢复意图',
   status: '状态',
+  delegationStatus: '委派结果',
+  operation: '操作编号',
+  childRunId: '子任务编号',
+  expert: '专家别名',
+  content: '内容',
   resultStatus: '结果状态',
   query: '检索问题',
   maxResults: '最多返回条数',
@@ -69,7 +75,7 @@ function display(value: unknown): string {
   <div class="run-snapshot">
     <dl v-if="fields.length">
       <div v-for="[key, value] in fields" :key="key" class="snapshot-field">
-        <dt>{{ labels[key] || key }}</dt>
+        <dt>{{ delegation && key === 'status' ? '委派结果' : labels[key] || key }}</dt>
         <dd>
           <template v-if="key === 'decision' && typeof value === 'string'">
             <StatusBadge
@@ -80,8 +86,14 @@ function display(value: unknown): string {
             <small v-if="decisions[value]">{{ value }}</small>
           </template>
           <StatusBadge
-            v-else-if="['status', 'resultStatus'].includes(key) && typeof value === 'string'"
+            v-else-if="
+              ['status', 'resultStatus', 'delegationStatus'].includes(key) &&
+              typeof value === 'string'
+            "
             :status="value"
+            :label="
+              delegation && key === 'status' && value === 'SUCCEEDED' ? '专家已答复' : undefined
+            "
           />
           <StatusBadge
             v-else-if="key === 'accepted' && typeof value === 'boolean'"
@@ -94,6 +106,7 @@ function display(value: unknown): string {
             </ul>
             <span v-else>无</span>
           </template>
+          <span v-else-if="delegation && key === 'content' && value == null">无</span>
           <span v-else>{{ display(value) }}</span>
         </dd>
       </div>

@@ -107,6 +107,7 @@ async function editVersion(page: Page, status = 'DRAFT', initial: typeof policy 
               definitionId: 2,
               agentName: '维修专家',
               version: 4,
+              outputSchema: JSON.stringify(output),
               executionMode: 'PLATFORM_AGENT',
             },
           ],
@@ -239,6 +240,9 @@ test('从工具集选择子 Agent，按版本委派并保留其他工具策略',
   await expect(page.getByRole('option', { name: /递归委派/ })).toHaveCount(0)
   await page.getByRole('option', { name: /维修专家/ }).click()
   await delegation.getByRole('textbox', { name: '专家职责' }).fill('判断维修范围')
+  await delegation.getByRole('combobox', { name: '核对主子任务输出字段' }).press('ArrowDown')
+  await page.getByRole('option', { name: 'decision · string' }).click()
+  await page.keyboard.press('Escape')
   await expect(section.getByRole('alert')).toHaveCount(0)
   await delegation.screenshot({ path: testInfo.outputPath('delegation.png') })
   const body = await saveDraft(page)
@@ -251,6 +255,7 @@ test('从工具集选择子 Agent，按版本委派并保留其他工具策略',
       max_children: 1,
       timeout_seconds: 60,
       reserve_seconds: 10,
+      result_fields: ['decision'],
       experts: [{ alias: 'repair', version_id: 9, description: '判断维修范围' }],
     },
   })

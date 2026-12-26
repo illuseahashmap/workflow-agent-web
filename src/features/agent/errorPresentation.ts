@@ -96,6 +96,42 @@ const catalog: Record<string, Omit<AgentErrorPresentation, 'code'>> = {
     action: 'WAIT_FOR_REVIEW',
     actionLabel: '核对诊断并处理人工任务',
   },
+  GRAPH_DELEGATION_RESULT_CONFLICT: {
+    title: '主子任务结果不一致',
+    description: '主任务与成功专家的指定输出字段没有通过一致性校验。请对照双方输出和版本契约。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '核对结果字段',
+  },
+  GRAPH_DELEGATION_EXHAUSTED: {
+    title: '委派次数已用完',
+    description: '本轮委派未取得可用的专家意见。请逐次检查专家适用范围、超时和失败记录。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '查看子任务记录',
+  },
+  AGENT_DELEGATION_OUTCOME_BLOCKED: {
+    title: '专家结果需要核查',
+    description: '专家给出了业务否决，或调用结果尚未确认。系统已阻止自动改派，请先核对原始回执。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '人工核查委派结果',
+  },
+  AGENT_DELEGATION_BUDGET_EXHAUSTED: {
+    title: '委派预算不足',
+    description: '剩余委派次数或执行时间不足，请检查主任务时限、收尾预留和子任务预算。',
+    action: 'CONFIGURATION',
+    actionLabel: '核对委派预算',
+  },
+  GRAPH_DELEGATION_REVOKED: {
+    title: '委派授权已撤销',
+    description: '当前授权不再允许继续执行。请核查主子任务版本、工具授权和请求人权限。',
+    action: 'CONFIGURATION',
+    actionLabel: '核对委派授权',
+  },
+  AGENT_DEADLINE_EXCEEDED: {
+    title: '任务超过截止时间',
+    description: '本次任务的整体执行期限已到。请结合排队、等待、暂停和实际调用记录定位耗时。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '核对截止时间和执行记录',
+  },
   AGENT_EXECUTION_ERROR: {
     title: 'Agent 执行异常',
     description: '执行过程中出现未分类异常。请保留运行编号和 Trace ID，交由管理员排查。',

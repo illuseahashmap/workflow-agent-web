@@ -40,6 +40,7 @@ import {
   selectableFields,
 } from '../toolPolicy'
 import { getAgentErrorPresentation } from '../errorPresentation'
+import { graphRun, isChild, runRefreshInterval, terminalRecovery } from '../runDelegation'
 import type {
   AgentDefinition,
   AgentDefinitionCommand,
@@ -143,15 +144,10 @@ const runDetailQuery = useQuery({
   enabled: computed(() =>
     Boolean(tenantCode.value && selectedRunId.value && runDetailVisible.value),
   ),
-  refetchInterval: (query) => {
-    const status = query.state.data?.run.status
-    return status && ['QUEUED', 'RUNNING'].includes(status) ? 1000 : false
-  },
+  refetchInterval: (query) => runRefreshInterval(query.state.data),
 })
-const isChildRun = computed(() => {
-  const run = runDetailQuery.data.value?.run
-  return Boolean(run?.parentRunId || run?.triggerType === 'DELEGATED')
-})
+const isChildRun = computed(() => isChild(runDetailQuery.data.value?.run))
+const recovery = computed(() => terminalRecovery(runDetailQuery.data.value))
 watch(
   () => runDetailQuery.data.value?.run.status,
   (status) => {
@@ -236,7 +232,7 @@ async function pauseActiveRun() {
 
 async function resumePausedRun() {
   const reason = await promptRequired(
-    isChildRun.value || runDetailQuery.data.value?.graphTrace
+    runDetailQuery.data.value && graphRun(runDetailQuery.data.value)
       ? '恢复后会从检查点继续，原有截止时间与调用预算保持不变。'
       : '恢复后会创建新的 Attempt，并从最近的完整检查点继续。',
     '恢复 Agent 运行',
@@ -245,7 +241,17 @@ async function resumePausedRun() {
   if (reason) resumeAgentRunMutation.mutate(reason)
 }
 
+function findAgentForNewTest() {
+  const detail = runDetailQuery.data.value
+  if (!detail || recovery.value !== 'new-test') return
+  runDetailVisible.value = false
+  activeTab.value = 'agents'
+  Object.assign(agentQuery, { keyword: detail.run.agentCode, enabled: undefined })
+  searchAgents()
+}
+
 async function retryFailedRun() {
+  if (recovery.value !== 'retry') return
   const reason = await promptRequired(
     '请说明已完成的修复，例如“已补充 Provider 凭证”或“已修正输出 Schema”。',
     '修复后重新执行',
@@ -379,7 +385,13 @@ const publishedMcpToolsQuery = useQuery({
   ),
 })
 const toolPolicy = ref(loadToolPolicy())
-const policyScope = computed(() => policyContext(versionForm.outputSchema))
+const policyScope = computed(() => {
+  try {
+    return policyContext(buildOutputSchema())
+  } catch {
+    return { ...policyContext(versionForm.outputSchema), resultFields: [] }
+  }
+})
 const inputOptions = computed(() => selectableFields(inputSchemaFields.value))
 const decisionField = computed(() =>
   outputSchemaFields.value.find(
@@ -1213,7 +1225,8 @@ function failureCategoryLabel(category: string) {
           <section
             v-if="
               runDetailQuery.data.value.payload.outputSnapshotJson ||
-              runDetailQuery.data.value.run.errorCode
+              runDetailQuery.data.value.run.errorCode ||
+              recovery === 'new-test'
             "
             class="run-result-card"
           >
@@ -1223,7 +1236,7 @@ function failureCategoryLabel(category: string) {
               :snapshot="runDetailQuery.data.value.payload.outputSnapshotJson"
             />
             <el-alert
-              v-else
+              v-if="runDetailQuery.data.value.run.errorCode || recovery === 'new-test'"
               :type="
                 getAgentErrorPresentation(runDetailQuery.data.value.run.errorCode)?.action ===
                 'CONFIGURATION'
@@ -1254,14 +1267,7 @@ function failureCategoryLabel(category: string) {
                   · {{ runDetailQuery.data.value.run.errorCode }}
                 </span>
                 <el-button
-                  v-if="
-                    canExecuteRuns &&
-                    !isChildRun &&
-                    !runDetailQuery.data.value.run.processInstanceId &&
-                    ['FAILED', 'TIMED_OUT', 'CANCELLED'].includes(
-                      runDetailQuery.data.value.run.status,
-                    )
-                  "
+                  v-if="canExecuteRuns && recovery === 'retry'"
                   type="warning"
                   plain
                   size="small"
@@ -1270,6 +1276,20 @@ function failureCategoryLabel(category: string) {
                 >
                   修复后重新执行
                 </el-button>
+                <template v-else-if="recovery === 'new-test'">
+                  <span
+                    >此 LangGraph
+                    运行已结束，无法原地重试。请核对已发布版本和输入后另行发起测试。</span
+                  >
+                  <el-button
+                    v-if="canExecuteRuns && canManageAgents"
+                    type="primary"
+                    plain
+                    size="small"
+                    @click="findAgentForNewTest"
+                    >前往 Agent 定义</el-button
+                  >
+                </template>
                 <router-link
                   v-if="runDetailQuery.data.value.run.processInstanceId"
                   :to="`/process-instances/${runDetailQuery.data.value.run.processInstanceId}`"
@@ -1856,6 +1876,7 @@ function failureCategoryLabel(category: string) {
           :tools="policyTools"
           :fields="inputOptions"
           :decisions="decisionValues"
+          :result-fields="policyScope.resultFields ?? []"
           :checklist="policyScope.checklist"
           :verification="policyScope.verification"
           :issue="policyError"

@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Plus } from '@lucide/vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQueries, useQuery } from '@tanstack/vue-query'
 import { useAuthStore } from '@/stores/auth'
 import { agentApi } from '../api'
+import { fieldMismatches, type DelegationField } from '../toolPolicy'
 import type { AgentDelegation } from '../types'
 
-const props = defineProps<{ readonly: boolean; definitionId?: number }>()
+const props = defineProps<{
+  readonly: boolean
+  definitionId?: number
+  resultFields: DelegationField[]
+}>()
 const policy = defineModel<AgentDelegation>({ required: true })
 const auth = useAuthStore()
 const keyword = ref('')
@@ -26,8 +31,59 @@ const versions = useQuery({
 function search(value: string) {
   keyword.value = value.trim()
 }
+
+function setResultFields(fields: string[]) {
+  if (fields.length) policy.value.result_fields = [...fields]
+  else delete policy.value.result_fields
+}
+
+// Rehydrate out-of-page selections by exact version ID. Missing versions stay visible;
+// saving a different field must never silently change an expert binding.
+const selectedIds = computed(() => [
+  ...new Set(
+    policy.value.experts
+      .map((e) => e.version_id)
+      .filter((id) => id > 0 && !versions.data.value?.records.some((row) => row.id === id)),
+  ),
+])
+const selections = useQueries({
+  queries: computed(() =>
+    selectedIds.value.map((versionId) => ({
+      queryKey: ['agent-delegation-selection', tenant.value, versionId],
+      queryFn: () => agentApi.publishedVersions({ pageNum: 1, pageSize: 1, versionId }),
+      staleTime: 30_000,
+      enabled: !!tenant.value && versions.isFetched.value,
+    })),
+  ),
+})
+const available = computed(() => {
+  const all = new Map((versions.data.value?.records ?? []).map((entry) => [entry.id, entry]))
+  for (const query of selections.value) {
+    for (const entry of query.data?.records ?? []) all.set(entry.id, entry)
+  }
+  return all
+})
+function expertIssue(id: number) {
+  if (!id) return ''
+  const item = available.value.get(id)
+  if (!item) {
+    const query = selections.value[selectedIds.value.indexOf(id)]
+    if (!query || query.isPending) return ''
+    return query.isError
+      ? '读取专家版本失败，已保留版本编号。'
+      : '已选版本不可用，请确认专家仍已启用并发布。'
+  }
+  if (item.executionMode !== 'PLATFORM_AGENT' || item.definitionId === props.definitionId)
+    return '请选择另一项已发布的平台 Agent。'
+  const conflicts = fieldMismatches(
+    policy.value.result_fields,
+    props.resultFields,
+    item.outputSchema,
+  )
+  return conflicts.length ? '专家输出缺少同名同类型的必填字段 ' + conflicts.join('、') : ''
+}
 const options = computed(() => {
-  const candidates = (versions.data.value?.records ?? [])
+  const candidates = [...available.value.values()]
     .filter(
       (entry) =>
         entry.definitionId !== props.definitionId && entry.executionMode === 'PLATFORM_AGENT',
@@ -99,6 +155,23 @@ const options = computed(() => {
       制品、模型和输入契约。若子任务使用知识检索，主任务也须使用相同的检索 Profile
       并要求知识检索回执。
     </p>
+    <el-form-item label="核对主子任务输出字段">
+      <el-select
+        :model-value="policy.result_fields ?? []"
+        :options="resultFields"
+        :multiple-limit="16"
+        :disabled="readonly"
+        multiple
+        clearable
+        filterable
+        placeholder="可选，最多 16 个字段"
+        no-data-text="请先在下方设置必填的顶层输出字段"
+        @change="setResultFields"
+      />
+    </el-form-item>
+    <p>
+      仅支持顶层必填的字符串、布尔值、整数和数值。所有专家都要提供同名、同类型的必填字段。主任务和成功专家的字段值不一致时，系统会拦截结果。留空沿用原策略。
+    </p>
     <div v-for="(expert, index) in policy.experts" :key="index" class="expert">
       <header>
         <strong>专家 {{ index + 1 }}</strong>
@@ -135,6 +208,12 @@ const options = computed(() => {
           />
         </el-form-item>
       </div>
+      <el-alert
+        v-if="expertIssue(expert.version_id)"
+        type="warning"
+        :title="expertIssue(expert.version_id)"
+        :closable="false"
+      />
       <el-form-item label="专家职责">
         <el-input
           v-model="expert.description"

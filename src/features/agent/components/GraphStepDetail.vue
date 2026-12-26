@@ -48,6 +48,7 @@ defineProps<{ step: Record<string, string | number | boolean | null | undefined>
     <RunSnapshot
       v-if="typeof step.detailJson === 'string' && step.detailJson"
       :snapshot="step.detailJson"
+      :delegation="step.type === 'TOOL_RECEIPT' && step.tool === 'delegate_agent'"
     />
     <p v-else class="step-note">尚无可展示的持久化内容。请结合运行状态、错误码和回执标识排查。</p>
   </section>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { useAgentSchemaEditor } from '@/features/agent/composables/useAgentSchemaEditor'
 import {
+  delegationFields,
+  fieldMismatches,
   policyContext,
   loadToolPolicy,
   policyIssue,
@@ -242,6 +244,65 @@ describe('serial child delegation', () => {
     expect(policyIssue(blank, selected, fields, [])).toContain('必需回执')
     selectDelegation(blank, false)
     expect(policyPayload(blank)).toEqual({})
+  })
+  it('supports optional scalar matches, rejects schema drift and preserves the original policy', () => {
+    const contract = JSON.stringify({
+      type: 'object',
+      required: [
+        'decision',
+        'price',
+        'count',
+        'isFree',
+        'bad-name',
+        'items',
+        'root',
+        'union',
+        'missing',
+      ],
+      properties: {
+        decision: { type: 'string' },
+        price: { type: 'number' },
+        count: { type: 'integer' },
+        isFree: { type: 'boolean' },
+        optional: { type: 'boolean' },
+        'bad-name': { type: 'string' },
+        items: { type: 'array' },
+        root: { type: 'object', required: ['nested'], properties: { nested: { type: 'string' } } },
+        union: { type: ['string', 'null'] },
+        missing: { description: 'no type' },
+      },
+    })
+    const candidates = delegationFields(contract)
+    expect(candidates.map((field) => field.value)).toEqual(['decision', 'price', 'count', 'isFree'])
+    const matching = {
+      ...policy,
+      delegation: { ...delegation, result_fields: ['decision', 'count'] },
+    }
+    const form = loadToolPolicy({ toolPolicy: matching })
+    const issue = () => policyIssue(form, selected, fields, [], policyContext(contract))
+    expect(issue()).toBe('')
+    expect(policyPayload(form)).toEqual({ toolPolicy: matching })
+    expect(fieldMismatches(form.delegation!.result_fields, candidates, contract)).toEqual([])
+    expect(
+      fieldMismatches(
+        form.delegation!.result_fields,
+        candidates,
+        contract.replace('integer', 'number'),
+      ),
+    ).toEqual(['count'])
+    expect(fieldMismatches(form.delegation!.result_fields, candidates, undefined)).toEqual([
+      'decision',
+      'count',
+    ])
+    form.delegation!.result_fields!.push('decision')
+    expect(issue()).toContain('不重复')
+    expect(matching.delegation.result_fields).toEqual(['decision', 'count'])
+    form.delegation!.result_fields = ['optional']
+    expect(issue()).toContain('必填')
+    form.delegation!.result_fields = Array.from({ length: 17 }, (_, index) => 'k' + index)
+    expect(issue()).toContain('16')
+    delete form.delegation!.result_fields
+    expect(policyPayload(form)).toEqual({ toolPolicy: policy })
   })
   it('checks reserve, fallback diversity, expert aliases, versions, role and conflicting modes', () => {
     const form = loadToolPolicy({ toolPolicy: policy })

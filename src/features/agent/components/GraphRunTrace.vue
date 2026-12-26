@@ -110,7 +110,14 @@ function label(value: unknown) {
           <el-table-column prop="tool" label="工具 / 模型" min-width="170" />
           <el-table-column label="状态" min-width="140"
             ><template #default="{ row }"
-              ><StatusBadge :status="row.status || 'UNKNOWN'" /></template
+              ><StatusBadge
+                v-if="
+                  row.type === 'TOOL_RECEIPT' &&
+                  row.tool === 'delegate_agent' &&
+                  row.status === 'SUCCEEDED'
+                "
+                status="RECEIPT_STORED" />
+              <StatusBadge v-else :status="row.status || 'UNKNOWN'" /></template
           ></el-table-column>
           <el-table-column prop="operationId" label="稳定操作 ID" min-width="260" />
         </el-table>

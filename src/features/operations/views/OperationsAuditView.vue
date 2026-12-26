@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { RefreshCw, Search } from '@lucide/vue'
+import { ElButtonGroup, ElDescriptions, ElDescriptionsItem } from 'element-plus'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TablePagination from '@/components/TablePagination.vue'
@@ -13,6 +14,7 @@ import DataTablePanel from '@/components/DataTablePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { operationsApi, type WorkflowAuditQuery } from '../api'
+import { assignmentAudit, assignmentEvents } from '../assignmentAudit'
 
 const authStore = useAuthStore()
 const tenantCode = computed(() => authStore.user?.tenantCode || '')
@@ -23,7 +25,13 @@ const query = useQuery({
   queryFn: () => operationsApi.audit(applied.value),
   enabled: computed(() => Boolean(tenantCode.value)),
 })
-const records = computed(() => query.data.value?.records ?? [])
+const records = computed(() =>
+  (query.data.value?.records ?? []).map((row) => ({ ...row, assignment: assignmentAudit(row) })),
+)
+const selectedId = ref<number | null>(null)
+const selected = computed(() =>
+  records.value.find((row) => row.id === selectedId.value && row.tenantCode === tenantCode.value),
+)
 const total = computed(() => query.data.value?.total ?? 0)
 const showInitialLoading = computed(() => query.isFetching.value && !query.data.value)
 
@@ -53,6 +61,10 @@ function reset() {
   filters.eventType = ''
   filters.processInstanceId = ''
   filters.traceId = ''
+  search()
+}
+function toggleAssignment(code: string) {
+  filters.eventType = applied.value.eventType === code ? '' : code
   search()
 }
 function changePage(pageNum: number) {
@@ -94,26 +106,59 @@ function changePageSize(pageSize: number) {
       title="操作事件"
       description="按发生时间倒序显示，敏感凭证不会出现在审计记录中。"
     >
+      <template #actions>
+        <el-button-group aria-label="派单事件筛选">
+          <el-button
+            v-for="event in assignmentEvents"
+            :key="event.code"
+            :aria-pressed="applied.eventType === event.code"
+            :type="applied.eventType === event.code ? 'primary' : 'default'"
+            @click="toggleAssignment(event.code)"
+          >
+            {{ event.label }}
+          </el-button>
+        </el-button-group>
+      </template>
       <el-table
         v-loading="showInitialLoading"
         :data="records"
         class="operations-table"
         element-loading-text="正在读取审计事件…"
       >
-        <el-table-column prop="eventType" label="事件" min-width="170" />
-        <el-table-column prop="subject" label="对象" min-width="190" show-overflow-tooltip />
+        <el-table-column prop="eventType" label="事件" min-width="170">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.assignment"
+              type="primary"
+              link
+              :title="row.eventType"
+              :aria-label="'查看' + row.assignment.label + '详情'"
+              @click="selectedId = row.id"
+            >
+              {{ row.assignment.label }}
+            </el-button>
+            <span v-else>{{ row.eventType }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="subject" label="对象 / 节点" min-width="160" show-overflow-tooltip />
         <el-table-column
           prop="processInstanceId"
           label="流程实例"
           min-width="190"
           show-overflow-tooltip
         />
-        <el-table-column prop="actorUsername" label="操作者" width="130" />
-        <el-table-column prop="nextState" label="结果" min-width="130"
-          ><template #default="{ row }"
-            ><TableTagCell align="center"
-              ><StatusBadge :status="row.nextState || 'UNKNOWN'" /></TableTagCell></template
-        ></el-table-column>
+        <el-table-column prop="actorUsername" label="操作者" width="130" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.assignment && row.actorType === 'SYSTEM' ? '系统' : row.actorUsername }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="nextState" label="结果" min-width="130">
+          <template #default="{ row }">
+            <TableTagCell align="center">
+              <StatusBadge :status="row.nextState || 'UNKNOWN'" v-bind="row.assignment?.target" />
+            </TableTagCell>
+          </template>
+        </el-table-column>
         <el-table-column prop="traceId" label="Trace ID" min-width="210" show-overflow-tooltip />
         <el-table-column label="发生时间" width="175"
           ><template #default="{ row }">{{
@@ -137,6 +182,66 @@ function changePageSize(pageSize: number) {
         />
       </template>
     </DataTablePanel>
+    <el-dialog
+      v-if="selected?.assignment"
+      :model-value="true"
+      :title="selected.assignment.label + '详情'"
+      width="min(560px, calc(100vw - 32px))"
+      append-to-body
+      @close="selectedId = null"
+    >
+      <el-alert
+        v-if="selected.assignment.explanation"
+        class="decision-note"
+        :title="selected.assignment.explanation"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <el-descriptions class="decision-details" :column="1" label-width="110px" border>
+        <el-descriptions-item label="派单节点">{{ selected.subject || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="selected.previousState" label="原状态">
+          <StatusBadge
+            :status="selected.previousState"
+            :label="selected.previousState === 'UNASSIGNED' ? '未分配' : undefined"
+          />
+        </el-descriptions-item>
+        <el-descriptions-item label="派单决策">
+          <StatusBadge
+            :status="selected.nextState || 'UNKNOWN'"
+            v-bind="selected.assignment.target"
+          />
+        </el-descriptions-item>
+        <template v-if="selected.assignment.rule">
+          <el-descriptions-item label="规则 ID">{{
+            selected.assignment.rule.ruleId
+          }}</el-descriptions-item>
+          <el-descriptions-item label="流程定义版本">{{
+            selected.assignment.rule.version
+          }}</el-descriptions-item>
+          <el-descriptions-item label="规则优先级">{{
+            selected.assignment.rule.priority
+          }}</el-descriptions-item>
+        </template>
+        <el-descriptions-item v-else label="决策依据">{{
+          selected.reason || '未记录关联规则'
+        }}</el-descriptions-item>
+        <el-descriptions-item label="流程定义">{{
+          selected.processDefinitionKey || '—'
+        }}</el-descriptions-item>
+        <el-descriptions-item label="流程实例">{{
+          selected.processInstanceId || '—'
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="selected.taskId" label="任务 ID">{{
+          selected.taskId
+        }}</el-descriptions-item>
+        <el-descriptions-item label="事件编码">{{ selected.eventType }}</el-descriptions-item>
+        <el-descriptions-item label="Trace ID">{{ selected.traceId || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="发生时间">{{
+          formatDateTime(selected.occurredAt)
+        }}</el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
   </DirectoryPageShell>
 </template>
 
@@ -144,27 +249,10 @@ function changePageSize(pageSize: number) {
 .operations-table-panel {
   min-height: 520px;
 }
-.operations-loading {
-  min-height: 300px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--inline-gap);
-  color: var(--color-text-muted);
-  font-size: 13px;
+.decision-note {
+  margin-bottom: var(--space-3);
 }
-.operations-loading__spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--color-primary-soft);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  color: var(--color-primary);
-  animation: operations-spin 700ms linear infinite;
-}
-@keyframes operations-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.decision-details :deep(.el-descriptions__content) {
+  overflow-wrap: anywhere;
 }
 </style>

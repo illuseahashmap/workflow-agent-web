@@ -1069,3 +1069,83 @@ test('主子任务可双向查看，子任务不能独立重新执行', async ({
   await expect(suspended.getByRole('button', { name: '恢复运行' })).toBeVisible()
   await expect(suspended.getByRole('button', { name: '取消运行' })).toHaveCount(0)
 })
+
+test('委派回执不等于业务成功，图终态引导重新发起测试', async ({ page }, testInfo) => {
+  const parent = {
+    id: 91,
+    agentName: '费用审核 Agent',
+    agentCode: 'expense_reviewer',
+    agentVersion: 1,
+    executionBackend: 'LANGGRAPH',
+    status: 'FAILED',
+    triggerType: 'MANUAL_TEST',
+    errorCode: 'GRAPH_DELEGATION_EXHAUSTED',
+    createdAt: '2026-08-08T08:00:00+08:00',
+  }
+  const child = {
+    ...parent,
+    id: 93,
+    agentName: '保修专家',
+    agentCode: 'warranty',
+    triggerType: 'DELEGATED',
+    status: 'SUCCEEDED',
+    errorCode: undefined,
+    parentRunId: 91,
+    delegationExpert: 'warranty',
+    delegationOutcome: 'NOT_APPLICABLE',
+    delegationReceived: true,
+  }
+  const receipt = {
+    childRunId: 93,
+    operation: 'intent:one',
+    expert: 'warranty',
+    status: 'NOT_APPLICABLE',
+    content: null,
+  }
+  const trace = {
+    source: 'LANGGRAPH_GOVERNED_LEDGER',
+    models: [],
+    checkpointSummaries: [],
+    recovery: [],
+    steps: [
+      {
+        type: 'TOOL_RECEIPT',
+        operationId: 'intent:one',
+        tool: 'delegate_agent',
+        status: 'SUCCEEDED',
+        detailJson: JSON.stringify(receipt),
+      },
+    ],
+  }
+  await page.route('**/api/agent-runs/91', (route) =>
+    route.fulfill({
+      json: {
+        code: 'SUCCESS',
+        message: 'success',
+        data: { run: parent, children: [child], payload: {}, graphTrace: trace },
+      },
+    }),
+  )
+  await page.goto('/agents')
+  await page.getByRole('tab', { name: '运行记录' }).click()
+  await page.getByLabel('运行记录').getByRole('button', { name: '详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '运行详情 #91' })
+  const family = drawer.getByRole('region', { name: '主子任务' })
+  await expect(family.getByTitle('SUCCEEDED')).toBeVisible()
+  await expect(family.getByTitle('NOT_APPLICABLE')).toBeVisible()
+  await expect(family.getByTitle('RECEIPT_STORED')).toBeVisible()
+  await family.screenshot({ path: testInfo.outputPath('delegation-handoff.png') })
+  await expect(drawer.getByText('委派次数已用完')).toBeVisible()
+  await expect(drawer.getByRole('button', { name: '修复后重新执行' })).toHaveCount(0)
+  await drawer.getByRole('tab', { name: '执行步骤 (1)' }).click()
+  const steps = drawer.getByRole('tabpanel', { name: '执行步骤 (1)' })
+  await expect(steps.getByTitle('RECEIPT_STORED')).toBeVisible()
+  await expect(steps.getByTitle('SUCCEEDED')).toHaveCount(0)
+  await steps.locator('.el-table__expand-icon').click()
+  await expect(steps.getByTitle('NOT_APPLICABLE')).toBeVisible()
+  await drawer.getByRole('button', { name: '前往 Agent 定义' }).click()
+  await expect(page.getByRole('tab', { name: 'Agent 定义' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+})
