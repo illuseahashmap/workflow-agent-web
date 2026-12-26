@@ -10,6 +10,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import GraphRunTrace from '../components/GraphRunTrace.vue'
 import RunFamily from '../components/RunFamily.vue'
+import FamilyBudgetSummary from '../components/FamilyBudgetSummary.vue'
 import RunSnapshot from '../components/RunSnapshot.vue'
 import AgentProviderTable from '../components/AgentProviderTable.vue'
 import AgentRuntimeBindingButton from '../components/AgentRuntimeBindingButton.vue'
@@ -1145,6 +1146,10 @@ function failureCategoryLabel(category: string) {
             </div>
           </section>
 
+          <FamilyBudgetSummary
+            v-if="runDetailQuery.data.value.graphTrace?.familyBudget"
+            :budget="runDetailQuery.data.value.graphTrace.familyBudget"
+          />
           <RunFamily :detail="runDetailQuery.data.value" @open="openRunDetail" />
 
           <section class="run-diagnostics-card">

@@ -1132,6 +1132,7 @@ test('委派回执不等于业务成功，图终态引导重新发起测试', as
   const drawer = page.getByRole('dialog', { name: '运行详情 #91' })
   const family = drawer.getByRole('region', { name: '主子任务' })
   await expect(family.getByTitle('SUCCEEDED')).toBeVisible()
+  await expect(drawer.getByRole('region', { name: '整组模型预算' })).toHaveCount(0)
   await expect(family.getByTitle('NOT_APPLICABLE')).toBeVisible()
   await expect(family.getByTitle('RECEIPT_STORED')).toBeVisible()
   await family.screenshot({ path: testInfo.outputPath('delegation-handoff.png') })
@@ -1148,4 +1149,170 @@ test('委派回执不等于业务成功，图终态引导重新发起测试', as
     'aria-selected',
     'true',
   )
+})
+
+test('整组模型预算按微元保存，必须显式关闭才能改用原生', async ({ page }) => {
+  const version = {
+    id: 51,
+    definitionId: 41,
+    version: 1,
+    status: 'DRAFT',
+    executionMode: 'PLATFORM_AGENT',
+    systemPrompt: '预算检查',
+    timeoutSeconds: 120,
+    failurePolicy: 'MANUAL_REVIEW',
+    toolCodes: [],
+  }
+  let saved: Record<string, unknown> = {
+    backend: 'LANGGRAPH',
+    artifactDigest: 'b'.repeat(64),
+    stateSchemaVersion: 2,
+    maxModelCalls: 5,
+    maxToolCalls: 2,
+  }
+  await page.route('**/api/agents/41/versions', (route) =>
+    route.fulfill({ json: { code: 'SUCCESS', data: [version] } }),
+  )
+  await page.route('**/api/agents/versions/51/runtime', async (route) => {
+    if (route.request().method() === 'PUT') saved = route.request().postDataJSON()
+    await route.fulfill({ json: { code: 'SUCCESS', data: saved } })
+  })
+  await page.goto('/agents')
+  await page.getByLabel('Agent 定义').getByRole('button', { name: '版本管理' }).click()
+  const runtime = page.getByRole('button', { name: '运行引擎', exact: true })
+  await runtime.click()
+  const dialog = page.getByRole('dialog', { name: '版本运行引擎', exact: true })
+  const toggle = dialog.getByRole('checkbox', { name: '限制整组 Token 和模型费用' })
+  const native = dialog.getByRole('radio', { name: '原生', exact: true })
+  const cost = dialog.getByLabel('整组费用上限（元）')
+  const save = dialog.getByRole('button', { name: '保存', exact: true })
+  await expect(toggle).not.toBeChecked()
+  await expect(dialog.getByLabel('整组 Token 上限')).toHaveCount(0)
+  await toggle.press('Space')
+  await expect(save).toBeDisabled()
+  await expect(native).toBeDisabled()
+  await dialog.getByLabel('整组 Token 上限').fill('1234567')
+  await cost.fill('0.0000001')
+  await expect(save).toBeDisabled()
+  await cost.fill('0.123456')
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(saved.familyBudget).toEqual({ enabled: true, maxTokens: 1234567, maxCostMicros: 123456 })
+  await runtime.click()
+  await expect(cost).toHaveValue('0.123456')
+  await toggle.press('Space')
+  await expect(dialog.getByText('保存后将移除此草稿的整组预算限制')).toBeVisible()
+  await native.press('Space')
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(saved.backend).toBe('NATIVE')
+  expect(saved.familyBudget).toEqual({ enabled: false })
+})
+
+test('运行详情按主任务展示已结算、预占和计量冲突', async ({ page }, testInfo) => {
+  const familyBudget = {
+    rootRunId: '9007199254740993',
+    currency: 'CNY',
+    priceVersion: 'gateway-v2',
+    maxTokens: 120000,
+    maxCostMicros: 500000,
+    usedTokens: 20000,
+    usedCostMicros: 100000,
+    heldTokens: 35000,
+    heldCostMicros: 128001,
+    remainingTokens: 0,
+    remainingCostMicros: 0,
+    pendingCalls: 1,
+    blocked: true,
+  }
+  const graphTrace = {
+    source: 'LANGGRAPH_GOVERNED_LEDGER',
+    familyBudget,
+    models: [],
+    steps: [],
+    checkpointSummaries: [],
+    recovery: [],
+  }
+  const run = {
+    id: 91,
+    agentName: '保修专家',
+    agentCode: 'warranty',
+    agentVersion: 2,
+    triggerType: 'DELEGATED',
+    parentRunId: 81,
+    executionBackend: 'LANGGRAPH',
+    delegationExpert: 'warranty',
+    status: 'FAILED',
+    errorCode: 'GRAPH_FAMILY_USAGE_CONFLICT',
+    createdAt: '2026-08-08T08:00:00+08:00',
+  }
+  await page.route('**/api/agent-runs/91', (route) =>
+    route.fulfill({ json: { code: 'SUCCESS', data: { run, graphTrace, payload: {} } } }),
+  )
+  await page.goto('/agents')
+  await page.getByRole('tab', { name: '运行记录' }).click()
+  await page.getByLabel('运行记录').getByRole('button', { name: '详情' }).click()
+  const dialog = page.getByRole('dialog', { name: '运行详情 #91' })
+  const summary = dialog.getByRole('region', { name: '整组模型预算' })
+  await expect(summary.getByText(/主任务 #9007199254740993/)).toBeVisible()
+  await expect(summary.getByLabel('已阻止后续调用')).toBeVisible()
+  await expect(summary.getByRole('row', { name: /预占中.*35,000.*0.128001/ })).toBeVisible()
+  await expect(summary.getByRole('row', { name: /已结算.*20,000.*0\.10/ })).toBeVisible()
+  await expect(summary.getByRole('row', { name: /剩余额度.*0.*0\.00/ })).toBeVisible()
+  await summary.screenshot({ path: testInfo.outputPath('family-ledger.png') })
+  await expect(summary.getByText(/1 次调用待核实用量/)).toBeVisible()
+  await expect(dialog.getByText('整组模型用量需核查')).toBeVisible()
+})
+
+test('已发布版本的整组额度只读并保留一微元精度', async ({ page }, testInfo) => {
+  await page.route('**/api/agents/41/versions', (route) =>
+    route.fulfill({
+      json: {
+        code: 'SUCCESS',
+        data: [
+          {
+            id: 51,
+            definitionId: 41,
+            version: 1,
+            status: 'PUBLISHED',
+            executionMode: 'PLATFORM_AGENT',
+            systemPrompt: 'test',
+            timeoutSeconds: 120,
+            failurePolicy: 'MANUAL_REVIEW',
+            toolCodes: [],
+          },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/agents/versions/51/runtime', (route) =>
+    route.fulfill({
+      json: {
+        code: 'SUCCESS',
+        data: {
+          backend: 'LANGGRAPH',
+          artifactDigest: 'b'.repeat(64),
+          stateSchemaVersion: 2,
+          maxModelCalls: 5,
+          maxToolCalls: 2,
+          familyBudget: { enabled: true, maxTokens: 1000000000000, maxCostMicros: 1 },
+        },
+      },
+    }),
+  )
+  await page.goto('/agents')
+  await page.getByLabel('Agent 定义').getByRole('button', { name: '版本管理' }).click()
+  await page.getByRole('button', { name: '运行引擎', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '版本运行引擎', exact: true })
+  const toggle = dialog.getByRole('checkbox', { name: '限制整组 Token 和模型费用' })
+  await expect(toggle).toBeChecked()
+  await expect(toggle).toBeDisabled()
+  await expect(dialog.getByLabel('整组 Token 上限')).toHaveValue('1000000000000')
+  await expect(dialog.getByLabel('整组 Token 上限')).toBeDisabled()
+  await expect(dialog.getByLabel('整组费用上限（元）')).toHaveValue('0.000001')
+  await expect(dialog.getByLabel('整组费用上限（元）')).toBeDisabled()
+  await dialog
+    .getByRole('region', { name: '整组模型预算' })
+    .screenshot({ path: testInfo.outputPath('family-read-only.png') })
+  await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
 })

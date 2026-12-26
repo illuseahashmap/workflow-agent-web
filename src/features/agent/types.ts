@@ -134,7 +134,27 @@ export interface AgentProviderCommand {
   enabled: boolean
 }
 
+export type FamilyBudget =
+  { enabled: false } | { enabled: true; maxTokens: number; maxCostMicros: number }
+
+export interface FamilyBudgetLedger {
+  rootRunId: string
+  currency: 'CNY'
+  priceVersion: string
+  maxTokens: number
+  maxCostMicros: number
+  usedTokens: number
+  usedCostMicros: number
+  heldTokens: number
+  heldCostMicros: number
+  remainingTokens: number
+  remainingCostMicros: number
+  pendingCalls: number
+  blocked: boolean
+}
+
 export interface AgentRuntimeBinding {
+  familyBudget?: FamilyBudget
   backend: 'NATIVE' | 'LANGGRAPH'
   artifactDigest: string | null
   stateSchemaVersion: 2
@@ -327,6 +347,7 @@ export interface GraphCheckpointPage {
 }
 
 export interface GraphRunTrace {
+  familyBudget?: FamilyBudgetLedger | null
   source: string
   models: Array<Record<string, string | number | boolean | null>>
   steps: Array<Record<string, string | number | boolean | null>>

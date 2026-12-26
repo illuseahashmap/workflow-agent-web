@@ -120,6 +120,30 @@ const catalog: Record<string, Omit<AgentErrorPresentation, 'code'>> = {
     action: 'CONFIGURATION',
     actionLabel: '核对委派预算',
   },
+  GRAPH_FAMILY_TOKEN_LIMIT: {
+    title: '整组 Token 额度不足',
+    description: '剩余 Token 不够预占下一次调用或主任务收尾。请检查整组消耗和仍在预占的调用。',
+    action: 'CONFIGURATION',
+    actionLabel: '核对整组 Token 上限',
+  },
+  GRAPH_FAMILY_COST_LIMIT: {
+    title: '整组模型费用额度不足',
+    description: '按锁定的费率计算，剩余费用额度不足以覆盖本次调用与必要的收尾预留。',
+    action: 'CONFIGURATION',
+    actionLabel: '核对整组费用上限',
+  },
+  GRAPH_FAMILY_PRICE_INVALID: {
+    title: '整组计费条件不可用',
+    description: '请管理员核对受信网关、模型、账户绑定和锁定的费率版本。平台已阻止后续模型调用。',
+    action: 'CONFIGURATION',
+    actionLabel: '核对计费配置',
+  },
+  GRAPH_FAMILY_USAGE_CONFLICT: {
+    title: '整组模型用量需核查',
+    description: '计量记录冲突或用量超出约定范围。请管理员核对原始计量凭据及外呼对账记录。',
+    action: 'WAIT_FOR_REVIEW',
+    actionLabel: '人工复核用量',
+  },
   GRAPH_DELEGATION_REVOKED: {
     title: '委派授权已撤销',
     description: '当前授权不再允许继续执行。请核查主子任务版本、工具授权和请求人权限。',
