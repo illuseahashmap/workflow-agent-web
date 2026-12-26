@@ -28,6 +28,14 @@ import { agentApi, agentProviderApi, agentRunApi } from '../api'
 import { toolApi, type PublishedMcpTool } from '@/features/tool'
 import { useAgentSchemaEditor } from '../composables/useAgentSchemaEditor'
 import SchemaFieldsEditor from '../components/SchemaFieldsEditor.vue'
+import ToolPolicyEditor from '../components/ToolPolicyEditor.vue'
+import {
+  policyContext,
+  loadToolPolicy,
+  policyIssue,
+  policyPayload,
+  selectableFields,
+} from '../toolPolicy'
 import { getAgentErrorPresentation } from '../errorPresentation'
 import type {
   AgentDefinition,
@@ -361,6 +369,40 @@ const publishedMcpToolsQuery = useQuery({
     Boolean(tenantCode.value && canManageAgents.value && versionEditorVisible.value),
   ),
 })
+const toolPolicy = ref(loadToolPolicy())
+const policyScope = computed(() => policyContext(versionForm.outputSchema))
+const inputOptions = computed(() => selectableFields(inputSchemaFields.value))
+const decisionField = computed(() =>
+  outputSchemaFields.value.find(
+    (field) => field.path.trim() === 'decision' && field.type === 'string',
+  ),
+)
+const decisionValues = computed(() => decisionField.value?.choices ?? [])
+const policyTools = computed(() => {
+  const catalog = new Map(
+    (publishedMcpToolsQuery.data.value ?? []).map((tool) => [
+      tool.registryToolCode,
+      tool.name + ' · ' + tool.connectorName,
+    ]),
+  )
+  catalog.set('knowledge_search', '知识检索')
+  return (versionForm.toolCodes ?? []).map((value) => ({
+    value,
+    label: catalog.get(value) ?? value,
+  }))
+})
+const policyError = computed(() => {
+  if (toolPolicy.value.enabled && versionForm.executionMode !== 'PLATFORM_AGENT') {
+    return '请先关闭工具策略，或将执行方式切回平台 Agent。'
+  }
+  return policyIssue(
+    toolPolicy.value,
+    versionForm.toolCodes ?? [],
+    inputOptions.value.map((field) => field.value),
+    decisionValues.value,
+    policyScope.value,
+  )
+})
 const retrievalProfilesQuery = useQuery({
   queryKey: computed(() => ['agent-retrieval-profiles', tenantCode.value]),
   queryFn: () => agentApi.retrievalProfiles(),
@@ -379,6 +421,7 @@ const createDraftMutation = useMutation({
 })
 const saveVersionMutation = useMutation({
   mutationFn: async () => {
+    if (policyError.value) throw new Error(policyError.value)
     const previousCodes = new Set<string>(editingVersion.value?.toolCodes || [])
     const nextCodes = new Set<string>(versionForm.toolCodes || [])
     const saved = await agentApi.updateDraft(selectedAgent.value!.id, editingVersion.value!.id, {
@@ -387,18 +430,19 @@ const saveVersionMutation = useMutation({
       systemPrompt: versionForm.systemPrompt.trim(),
       inputSchema: buildInputSchema(),
       outputSchema: buildOutputSchema(),
+      ...policyPayload(toolPolicy.value),
       toolCodes: [...nextCodes],
     })
     const snapshots = publishedMcpToolsQuery.data.value || []
     const snapshotByCode = new Map(snapshots.map((tool) => [tool.registryToolCode, tool]))
     await Promise.all([
-      [...nextCodes]
+      ...[...nextCodes]
         .filter((code) => !previousCodes.has(code) && code.startsWith('mcp:'))
         .map((code) => {
           const tool = snapshotByCode.get(code)
           return tool ? toolApi.bindToAgentVersion(saved.id, tool.snapshotId) : Promise.resolve()
         }),
-      [...previousCodes]
+      ...[...previousCodes]
         .filter((code) => !nextCodes.has(code) && code.startsWith('mcp:'))
         .map((code) => {
           const tool = snapshotByCode.get(code)
@@ -517,6 +561,7 @@ function openVersionEditor(version: AgentVersion) {
     retrievalProfileVersionId: version.retrievalProfileVersionId,
   })
   resetSchemaFields(version.inputSchema, version.outputSchema)
+  toolPolicy.value = loadToolPolicy(version)
   versionEditorVisible.value = true
 }
 
@@ -1761,6 +1806,19 @@ function failureCategoryLabel(category: string) {
           title="暂无已发布检索 Profile"
           description="请先在知识库管理中完成文档摄取、创建并发布 Profile，再绑定 knowledge_search。"
         />
+        <ToolPolicyEditor
+          v-if="
+            versionForm.executionMode === 'PLATFORM_AGENT' || toolPolicy.enabled || toolPolicy.error
+          "
+          v-model="toolPolicy"
+          :tools="policyTools"
+          :fields="inputOptions"
+          :decisions="decisionValues"
+          :checklist="policyScope.checklist"
+          :verification="policyScope.verification"
+          :issue="policyError"
+          :readonly="editingVersion?.status === 'PUBLISHED'"
+        />
         <el-form-item label="系统提示词" required
           ><el-input
             v-model="versionForm.systemPrompt"
@@ -1814,6 +1872,22 @@ function failureCategoryLabel(category: string) {
             对象或嵌套字段使用点号路径，例如
             customer.name；数组填写字段路径并选择数组元素类型，保存后仍以 JSON Schema 持久化。
           </div>
+        </el-form-item>
+        <el-form-item
+          v-if="decisionField && decisionField.choices"
+          label="决策字段 decision 的可选值"
+        >
+          <el-select
+            v-model="decisionField.choices"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :reserve-keyword="false"
+            :disabled="editingVersion?.status === 'PUBLISHED'"
+            placeholder="输入决策值后回车，如 NEED_INFORMATION"
+          />
+          <div class="form-help">保留为空时不限制取值。缺项约束只能引用这里声明的值。</div>
         </el-form-item>
       </el-form>
       <template #footer

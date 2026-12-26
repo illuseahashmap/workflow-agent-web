@@ -25,6 +25,22 @@ export interface AgentDefinitionCommand {
   enabled: boolean
 }
 
+export interface ToolDecisionGuard {
+  pointers: string[]
+  unknown_values: string[]
+  allow_only: string[]
+}
+
+export interface AgentToolPolicy {
+  version: 1 | 2
+  required_first: string
+  required_tools?: string[]
+  common_tools: string[]
+  selector: string
+  groups: Record<string, string[]>
+  missing_guards: ToolDecisionGuard[]
+}
+
 export interface AgentVersion {
   id: number
   definitionId: number
@@ -39,6 +55,7 @@ export interface AgentVersion {
   failurePolicy: AgentFailurePolicy
   inputSchema?: string
   outputSchema?: string
+  toolPolicy?: AgentToolPolicy | null
   createdBy?: string
   publishedBy?: string
   publishedAt?: string
@@ -72,6 +89,8 @@ export interface AgentVersionCommand {
   failurePolicy: AgentFailurePolicy
   inputSchema?: string
   outputSchema?: string
+  toolPolicy?: AgentToolPolicy | null
+  clearToolPolicy?: boolean
   toolCodes?: string[]
   retrievalProfileVersionId?: number
 }
