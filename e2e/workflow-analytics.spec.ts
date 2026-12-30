@@ -102,6 +102,7 @@ test('运行分析分开统计流程、执行、人工处理和同意建议，�
   await page.getByText('选择复核节点', { exact: true }).click()
   await page.getByRole('option', { name: /财务复核/ }).click()
   await expect(page.getByText('建议通过 → 人工驳回')).toBeVisible()
+  await expect(page.getByText('复核差异')).toHaveCount(0)
   await expect(page.getByText('查看实例 →')).toHaveAttribute('href', '/process-instances/p-7')
   await page.getByRole('button', { name: '近 90 天' }).click()
   await expect(page.getByText(/没有启动的流程/)).toBeVisible()

@@ -20,6 +20,7 @@ import MetricCard from '@/components/MetricCard.vue'
 import DirectoryPageShell from '@/components/DirectoryPageShell.vue'
 import QueryPanel from '@/components/QueryPanel.vue'
 import DataTablePanel from '@/components/DataTablePanel.vue'
+import { reviewAccess, listReviews, summary as reviewSummary } from '@/features/operations/reviews'
 import { APP_PERMISSION, APP_ROLE, hasAccess } from '@/features/auth/authorization'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, promptRequired } from '@/utils/confirmation'
@@ -589,8 +590,19 @@ function openVersionEditor(version: AgentVersion) {
 }
 
 async function publishVersion(version: AgentVersion) {
+  let notice = ''
+  const agent = selectedAgent.value
+  if (agent && hasAccess(authStore.user, reviewAccess)) {
+    try {
+      notice = reviewSummary(await listReviews(), agent.code, String(version.id))
+    } catch {
+      notice = '未能核对回归结果。'
+    }
+    if (selectedAgent.value !== agent || !versionDialogVisible.value) return
+  }
+
   const confirmed = await confirmAction(
-    `发布版本 ${version.version} 后配置将不可修改，后续变更需要创建新版本。是否继续？`,
+    `${notice}发布版本 ${version.version} 后配置将不可修改，后续变更需要创建新版本。是否继续？`,
     '发布 Agent 版本',
     { confirmButtonText: '发布', cancelButtonText: '取消', type: 'warning' },
   )

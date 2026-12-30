@@ -9,6 +9,10 @@ import DataTablePanel from '@/components/DataTablePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { duration, getAnalytics, ratio, type WindowKey } from '../analytics'
 
+import DecisionReviews from './DecisionReviews.vue'
+import { hasAccess } from '@/features/auth/authorization'
+import { reviewAccess } from '../reviews'
+const reviews = ref<InstanceType<typeof DecisionReviews>>()
 const auth = useAuthStore()
 const tenant = computed(() => auth.user?.tenantCode)
 const period = ref<WindowKey>('WEEK')
@@ -68,6 +72,10 @@ watch(
     review.value = ''
   },
 )
+function refreshAll() {
+  refetch()
+  reviews.value?.refetch()
+}
 </script>
 <template>
   <DirectoryPageShell class="analytics">
@@ -77,7 +85,7 @@ watch(
       description="按流程启动时间选取样本，跟踪至当前状态。各流程版本单独统计。"
     >
       <template #actions
-        ><el-button :loading="isFetching" @click="refetch()"
+        ><el-button :loading="isFetching" @click="refreshAll"
           ><RefreshCw :size="15" />刷新</el-button
         ></template
       >
@@ -262,6 +270,13 @@ watch(
         </template>
       </DataTablePanel>
     </template>
+    <DecisionReviews
+      v-if="tenant && hasAccess(auth.user, reviewAccess)"
+      :key="tenant"
+      ref="reviews"
+      :tenant="tenant"
+      :differences="differences"
+    />
   </DirectoryPageShell>
 </template>
 <style scoped>
