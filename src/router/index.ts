@@ -125,6 +125,21 @@ const router = createRouter({
           },
         },
         {
+          path: 'operations/analytics',
+          name: 'operations-analytics',
+          component: () => import('@/features/operations/views/WorkflowAnalyticsView.vue'),
+          meta: {
+            title: '运行分析',
+            requiredAnyRoles: [APP_ROLE.platformAdministrator],
+            requiredAllPermissions: [
+              APP_PERMISSION.workflowAuditRead,
+              APP_PERMISSION.agentRunRead,
+              APP_PERMISSION.instanceRead,
+            ],
+            navigation: { label: '运行分析', icon: 'analysis', order: 54 },
+          },
+        },
+        {
           path: 'operations/audit',
           name: 'operations-audit',
           component: () => import('@/features/operations/views/OperationsAuditView.vue'),

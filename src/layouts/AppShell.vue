@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
+  ChartColumn,
   Building2,
   Bot,
   ChevronDown,
@@ -60,6 +61,7 @@ const navigationIcons: Record<NavigationIcon, Component> = {
   access: UsersRound,
   tenants: Building2,
   audit: ScrollText,
+  analysis: ChartColumn,
 }
 
 watch(
